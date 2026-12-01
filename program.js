@@ -290,7 +290,9 @@ function roundTo(kg, step) {
 
 // Double progression: when every set reached the top of the range, add weight; otherwise beat the reps.
 // Three sessions stuck at the same weight: drop about 10 % and build back up (deload).
-function suggestion(ex, history) {
+// Light-day workouts are left out, so a planned easy session never sets the next weights.
+function suggestion(ex, fullHistory) {
+  const history = progressHistory(fullHistory);
   const last = lastPerformance(history, ex.name);
   if (isTimed(ex)) return { kg: null, last, text: `Hold ${ex.reps}.` };
   if (!last) {
@@ -301,10 +303,12 @@ function suggestion(ex, history) {
   const perf = performances(history, ex.name);
   const top = topReps(ex.reps);
   const hitTop = last.sets.length >= ex.sets && last.sets.every(s => s.reps >= top);
+  const f = feelSignals(fullHistory, history, ex.name);
 
   if (isAssisted(ex.name)) {
     const kg = Math.min(...last.sets.map(s => s.kg || 0));
     if (isStalled(perf)) return { kg: kg + 5, last, deload: true, text: `Stuck at ${kg} kg of help for 3 sessions. Go up to ${kg + 5} kg of help and build back.` };
+    if (hitTop && kg > 0 && f.hold) return { kg, last, hold: true, text: `You hit ${top} reps on every set, but ${f.hold}. Stay at ${kg} kg of help today.` };
     if (hitTop && kg > 0) {
       const to = Math.max(0, kg - 5);
       return { kg: to, last, text: `You hit ${top} reps on every set. Use less help: ${to} kg.` };
@@ -320,9 +324,54 @@ function suggestion(ex, history) {
   const kg = Math.max(...last.sets.map(s => s.kg || 0));
   if (kg > 0 && hitTop) {
     const inc = increment(ex.pattern);
+    if (f.hold) return { kg, last, hold: true, text: `You hit ${top} reps on every set, but ${f.hold}. Stay at ${kg} kg today and add weight next time.` };
+    if (f.easy) return { kg: kg + inc + 2.5, last, text: `You hit ${top} reps on every set and it felt easy twice in a row. Add ${inc + 2.5} kg.` };
     return { kg: kg + inc, last, text: `You hit ${top} reps on every set. Add ${inc} kg.` };
   }
-  return { kg: kg || null, last, text: kg ? `Stay at ${kg} kg and beat last time's reps.` : "Beat last time's reps." };
+  const painNote = f.pain ? " Something hurt last time: stop if it hurts." : "";
+  return { kg: kg || null, last, text: (kg ? `Stay at ${kg} kg and beat last time's reps.` : "Beat last time's reps.") + painNote };
+}
+
+// ---------- How workouts felt ----------
+// entry.feel = { effort: 1 easy, 2 good, 3 hard, 4 very hard; energy: "fresh" | "ok" | "tired";
+//                sleep: "good" | "ok" | "poor"; pain: true when something hurt; note }
+// entry.light = true for a planned light day (weights about 10 % lower).
+
+const EFFORT = ["", "Easy", "Good", "Hard", "Very hard"];
+
+function progressHistory(history) {
+  return history.filter(e => !e.light);
+}
+
+// A workout that took a lot out of you: very hard, or hard and drained afterwards.
+function isStrained(feel) {
+  return !!feel && (feel.effort === 4 || (feel.effort === 3 && feel.energy === "tired"));
+}
+
+// One bad day changes nothing. The last two gym workouts both strained means fatigue is building up.
+function fatigued(history) {
+  const gym = history.filter(e => e.exercises.length).slice(-2);
+  return gym.length === 2 && gym.every(e => isStrained(e.feel));
+}
+
+// What the ratings say about the next session of one exercise:
+// hold = reason to keep the weight (fatigue, or pain last time), easy = felt easy the last two times.
+function feelSignals(fullHistory, history, name) {
+  const withEx = history.filter(e => e.exercises.some(x => x.name === name && x.sets.length));
+  const lastFeel = withEx.length ? withEx[withEx.length - 1].feel : null;
+  const pain = !!(lastFeel && lastFeel.pain);
+  const tired = fatigued(fullHistory);
+  const lastTwo = withEx.slice(-2);
+  const easy = !tired && !pain && lastTwo.length === 2 && lastTwo.every(e => e.feel && e.feel.effort === 1);
+  const hold = pain ? "something hurt last time" : tired ? "your last 2 workouts felt very hard" : "";
+  return { hold, easy, pain };
+}
+
+// About 10 % lighter for a light day. Assisted machines get more help instead.
+function lighter(kg, name) {
+  if (!(kg > 0)) return kg;
+  if (isAssisted(name)) return kg + 5;
+  return kg >= 5 ? Math.min(kg - 2.5, roundTo(kg * 0.9, 2.5)) : kg;
 }
 
 // Dumbbell lifts that run out of dumbbell before you run out of strength.
@@ -354,4 +403,4 @@ function sessionVolume(entry) {
   return Math.round(entry.exercises.reduce((sum, e) => sum + exerciseVolume(e), 0));
 }
 
-if (typeof module !== "undefined") module.exports = { PATTERNS, TEMPLATES, EXTRAS, SPLITS, buildProgram, bodyStats, DAY_NAMES, topReps, suggestion, lastPerformance, sessionVolume, performances, isStalled, needsRefresh, isAssisted, isTimed, applyName, toNum, bestSet, setScore, exerciseVolume, warmup, outgrown };
+if (typeof module !== "undefined") module.exports = { PATTERNS, TEMPLATES, EXTRAS, SPLITS, buildProgram, bodyStats, DAY_NAMES, topReps, suggestion, lastPerformance, sessionVolume, performances, isStalled, needsRefresh, isAssisted, isTimed, applyName, toNum, bestSet, setScore, exerciseVolume, warmup, outgrown, fatigued, isStrained, feelSignals, lighter, progressHistory, EFFORT };

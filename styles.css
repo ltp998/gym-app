@@ -230,3 +230,15 @@ button.lift.entry { width: 100%; background: none; border: 0; border-top: 1px so
 .reward-line { margin-top: 6px; font-size: 15px; }
 .lift > b { white-space: nowrap; }
 .lift .small-btn { margin: 0; width: auto; padding: 8px 14px; flex: none; }
+
+/* How workouts felt */
+.feel { margin: 14px 0 4px; padding-top: 12px; border-top: 1px solid var(--border); }
+.feel h3 { margin: 0 0 2px; }
+.feel input { margin-top: 10px; }
+.feel-bars { display: flex; align-items: flex-end; gap: 4px; height: 56px; margin: 8px 0 6px; }
+.feel-bars span { flex: 1; max-width: 22px; border-radius: 4px 4px 0 0; }
+.feel-bars span.light { opacity: 0.5; }
+.e1 { --c: #60a5fa; } .e2 { --c: #4ade80; } .e3 { --c: #fbbf24; } .e4 { --c: #f87171; }
+.feel-bars span { background: var(--c); }
+.feel-legend { display: flex; gap: 12px; flex-wrap: wrap; }
+.feel-legend span::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 2px; background: var(--c); margin-right: 4px; }
