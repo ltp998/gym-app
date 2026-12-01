@@ -38,12 +38,13 @@ function startWorkout(workoutId, date) {
     date: date || null,
     exercises: w.exercises.map(ex => {
       const sug = suggestion(ex, history);
-      if (!date && needsRefresh(performances(history, ex.name))) sug.text += " No progress in 6 sessions: consider a swap in the Program tab.";
+      if (!date && needsRefresh(performances(progressHistory(history), ex.name))) sug.text += " No progress in 6 sessions: consider a swap in the Program tab.";
       const big = !date && outgrown(ex.name, history);
       if (big) sug.text += ` You are near the heaviest dumbbells: consider ${big.alt} (swap in the Program tab).`;
       return {
         ...ex,
         tip: sug.text,
+        planKg: sug.kg ?? "",
         last: sug.last ? sug.last.sets.map(s => s.kg ? `${s.kg}×${s.reps}` : `${s.reps}`).join(", ") : "",
         log: Array.from({ length: ex.sets }, () => ({ kg: sug.kg ?? "", reps: "", done: false })),
       };
@@ -89,6 +90,7 @@ function finishWorkout() {
       sets: ex.log.filter(s => s.done).map(s => ({ kg: toNum(s.kg), reps: Math.round(toNum(s.reps)) })),
     })).filter(ex => ex.sets.length),
   };
+  if (a.light) entry.light = true;
   const c = a.cardio || {};
   if (toNum(c.min) > 0) entry.cardio = { type: c.type || "Cardio", min: toNum(c.min), km: toNum(c.km) };
   const hasData = entry.exercises.length || entry.cardio;
@@ -142,12 +144,64 @@ function showSummary(entry, before, after) {
       ${entry.cardio ? `<div class="stat"><b>${entry.cardio.min} min</b><span>${esc(entry.cardio.type.toLowerCase())}${entry.cardio.km ? ` · ${entry.cardio.km} km` : ""}</span></div>` : ""}
       <div class="stat"><b>${state.history.length}</b><span>workouts so far</span></div>
     </div>
-    <button class="btn" data-close>Nice</button>
+    ${feelForm(entry)}
+    <button class="btn" data-close>Done</button>
   </div>`;
   wrap.addEventListener("click", e => {
     if (e.target === wrap || e.target.hasAttribute("data-close")) wrap.remove();
   });
   document.body.appendChild(wrap);
+  bindFeelForm(wrap, entry);
+}
+
+// ---------- How it felt ----------
+
+function feelForm(entry) {
+  const f = entry.feel || {};
+  return `<div class="feel">
+      <h3>How did it feel?</h3>
+      <p class="muted small">A few taps help the app pick your next weights. Skip it if you like.</p>
+      <label>Effort</label>
+      ${chips("effort", [[1, "Easy"], [2, "Good"], [3, "Hard"], [4, "Very hard"]], f.effort || "")}
+      <label>Energy now</label>
+      ${chips("energy", [["fresh", "Fresh"], ["ok", "Normal"], ["tired", "Drained"]], f.energy || "")}
+      <label>Sleep last night</label>
+      ${chips("sleep", [["good", "Good"], ["ok", "OK"], ["poor", "Poor"]], f.sleep || "")}
+      <label>Pain</label>
+      <div class="chips"><button type="button" class="chip" id="feel-pain" aria-pressed="${!!f.pain}">Something hurt</button></div>
+      <input id="feel-note" type="text" value="${esc(f.note || "")}" placeholder="Note, for example: left shoulder on bench (optional)">
+      <p class="tip small" id="feel-tip">${esc(feelTip(entry))}</p>
+    </div>`;
+}
+
+// Saves each tap straight into the history entry.
+function bindFeelForm(root, entry) {
+  const feel = () => (entry.feel = entry.feel || {});
+  const update = () => {
+    save();
+    root.querySelector("#feel-tip").textContent = feelTip(entry);
+  };
+  bindChipGroup(root, "effort", v => { feel().effort = Number(v); update(); });
+  bindChipGroup(root, "energy", v => { feel().energy = v; update(); });
+  bindChipGroup(root, "sleep", v => { feel().sleep = v; update(); });
+  const pain = root.querySelector("#feel-pain");
+  pain.onclick = () => {
+    feel().pain = !feel().pain;
+    pain.setAttribute("aria-pressed", feel().pain);
+    update();
+  };
+  root.querySelector("#feel-note").oninput = e => { feel().note = e.target.value.trim(); save(); };
+}
+
+// What the rating changes, said right away.
+function feelTip(entry) {
+  const f = entry.feel || {};
+  if (!f.effort && !f.pain) return "";
+  if (f.pain) return "Noted. Next time these exercises stay at the same weight, and the app reminds you what hurt. If pain keeps coming back, get it checked.";
+  if (fatigued(state.history)) return "Second tough workout in a row. Next time weights hold instead of going up, and the app offers a light day.";
+  if (isStrained(f)) return "Tough one. One hard day changes nothing. If the next one is as hard, weights hold for a session.";
+  if (f.effort === 1) return "Felt easy. If the next session of these exercises feels easy too, weights go up in bigger steps.";
+  return "Saved. Weights keep going up as you hit your reps.";
 }
 
 // ---------- Session screen ----------
@@ -159,6 +213,7 @@ function renderSession() {
   const warm = (ex, i) => (!a.date && ex.main && !isAssisted(ex.name) ? warmup(toNum(ex.log[0] && ex.log[0].kg), i === firstMain) : "");
   app.innerHTML = `
     <div class="eyebrow">${a.date ? `Adding a past workout · ${fmtDate(a.date)}` : `In progress · <span id="elapsed">${fmtClock((Date.now() - a.started) / 1000)}</span>`}</div>
+    ${a.date ? "" : readinessCard(a)}
     ${a.exercises.map((ex, i) => `
       <div class="card">
         <div class="ex-head">
@@ -231,6 +286,13 @@ function renderSession() {
   });
 
   app.querySelectorAll("[data-swap]").forEach(b => b.onclick = () => openSessionSwap(Number(b.dataset.swap)));
+  const lt = document.getElementById("light-toggle");
+  if (lt) lt.onclick = () => {
+    toggleLight(a);
+    const y = window.scrollY;
+    render();
+    window.scrollTo(0, y);
+  };
   const cardio = () => (a.cardio = a.cardio || {});
   app.querySelector('[data-chips="cardioType"]').addEventListener("click", e => {
     const b = e.target.closest(".chip");
@@ -250,6 +312,44 @@ function renderSession() {
     render();
   };
   updateRestBar();
+}
+
+// Top of the session: fatigue warning, pain reminder and the light-day switch.
+function readinessCard(a) {
+  const h = state.history;
+  const gym = h.filter(e => e.exercises.length);
+  const lastFeel = gym.length ? gym[gym.length - 1].feel : null;
+  const pain = lastFeel && lastFeel.pain
+    ? `<p class="muted small">Last workout something hurt${lastFeel.note ? `: "${esc(lastFeel.note)}"` : ""}. Those exercises stay at the same weight. Skip any move that hurts.</p>` : "";
+  if (a.light) {
+    return `<div class="card">
+        <b>Light day</b>
+        <p class="muted small">Weights are about 10 % lower. Do the same reps and stop 3 or more reps before you fail. This workout does not count toward your weight increases.</p>
+        ${pain}
+        <button class="btn secondary" id="light-toggle">Back to normal weights</button>
+      </div>`;
+  }
+  if (fatigued(h)) {
+    return `<div class="card nudge">
+        <b>Your last 2 workouts felt very hard</b>
+        <p class="muted small">Weights that were due to go up stay the same today. If you still feel run down, a light day helps you recover and keeps the habit going.</p>
+        ${pain}
+        <button class="btn secondary" id="light-toggle">Make it a light day (−10 %)</button>
+      </div>`;
+  }
+  return `${pain ? `<div class="card nudge">${pain}</div>` : ""}<button class="link" id="light-toggle">Slept badly or feeling off? Make it a light day (−10 %)</button>`;
+}
+
+// Switches the planned weights of sets not done yet between normal and about 10 % lighter.
+function toggleLight(a) {
+  a.light = !a.light;
+  for (const ex of a.exercises) {
+    const plan = toNum(ex.planKg);
+    if (!(plan > 0)) continue;
+    const kg = a.light ? lighter(plan, ex.name) : plan;
+    ex.log.forEach(s => { if (!s.done) s.kg = String(kg); });
+  }
+  save();
 }
 
 // ---------- Rest timer ----------
@@ -390,6 +490,7 @@ function renderProgress() {
       <button class="btn secondary" id="log-outdoor">+ Log hike or outdoor cardio</button>
       <button class="btn secondary" id="add-past">+ Add a past gym workout</button>
     </div>
+    ${feelCard(h)}
     <div class="card">
       <h3>Body weight</h3>
       <div class="inline-form">
@@ -446,6 +547,35 @@ function renderProgress() {
   };
 }
 
+// Effort of the last 12 rated gym workouts, plus counts for the last 4 weeks.
+function feelCard(h) {
+  const gym = h.filter(e => e.exercises.length);
+  const rated = gym.filter(e => e.feel && e.feel.effort);
+  if (!rated.length) {
+    return gym.length ? `<div class="card"><h3>How workouts felt</h3><p class="muted small">Rate a workout when you finish it and the trend shows up here.</p></div>` : "";
+  }
+  const recent = rated.slice(-12);
+  const since = isoOf(Date.now() - 28 * 86400000);
+  const month = rated.filter(e => e.date >= since);
+  const count = n => month.filter(e => e.feel.effort === n).length;
+  const drained = month.filter(e => e.feel.energy === "tired").length;
+  const poorSleep = month.filter(e => e.feel.sleep === "poor").length;
+  const pains = month.filter(e => e.feel.pain);
+  let status = "Effort looks balanced. Weights keep going up as you hit your reps.";
+  if (fatigued(h)) status = "Last 2 workouts felt very hard: weights hold next time and a light day is offered.";
+  else if (recent.slice(-2).length === 2 && recent.slice(-2).every(e => e.feel.effort === 1)) status = "Last 2 felt easy: lifts where you hit all reps go up in bigger steps.";
+  return `<div class="card">
+      <h3>How workouts felt</h3>
+      <div class="feel-bars">
+        ${recent.map(e => `<span class="e${e.feel.effort}${e.light ? " light" : ""}" style="height:${e.feel.effort * 25}%" title="${fmtDate(e.date)} · ${EFFORT[e.feel.effort]}"></span>`).join("")}
+      </div>
+      <div class="feel-legend muted small"><span class="e1">Easy</span><span class="e2">Good</span><span class="e3">Hard</span><span class="e4">Very hard</span></div>
+      <p class="muted small">Last 4 weeks: ${[1, 2, 3, 4].map(n => `${count(n)} ${EFFORT[n].toLowerCase()}`).join(" · ")}${drained ? ` · drained after ${drained}` : ""}${poorSleep ? ` · poor sleep before ${poorSleep}` : ""}</p>
+      ${pains.length ? `<p class="muted small">Pain noted: ${pains.map(e => `${fmtDate(e.date)}${e.feel.note ? ` (${esc(e.feel.note)})` : ""}`).join(", ")}</p>` : ""}
+      <p class="tip small">${status}</p>
+    </div>`;
+}
+
 // ---------- History entries: summary, outdoor log, editing ----------
 
 const OUTDOOR_TYPES = ["Hike", "Run", "Bike", "Walk"];
@@ -456,7 +586,8 @@ function entrySummary(e) {
     return [`${o.min} min`, o.elev ? `${o.elev} m up` : ""].filter(Boolean).join(" · ");
   }
   const sets = e.exercises.reduce((n, x) => n + x.sets.length, 0);
-  return `${e.minutes} min · ${sets} sets${e.cardio ? ` · ${e.cardio.min} min ${esc(e.cardio.type.toLowerCase())}` : ""}`;
+  const felt = e.feel && e.feel.effort ? ` · felt ${EFFORT[e.feel.effort].toLowerCase()}` : "";
+  return `${e.minutes} min · ${sets} sets${e.light ? " · light day" : ""}${e.cardio ? ` · ${e.cardio.min} min ${esc(e.cardio.type.toLowerCase())}` : ""}${felt}${e.feel && e.feel.pain ? " · pain" : ""}`;
 }
 
 function openSheet(html, bind) {
@@ -495,7 +626,9 @@ function openSessionSwap(i) {
       const sug = suggestion(ex, state.history);
       ex.tip = sug.text;
       ex.last = sug.last ? sug.last.sets.map(s => s.kg ? `${s.kg}×${s.reps}` : `${s.reps}`).join(", ") : "";
-      ex.log.forEach(s => { if (!s.done) s.kg = sug.kg ?? ""; });
+      ex.planKg = sug.kg ?? "";
+      const kg = state.active.light && sug.kg > 0 ? lighter(sug.kg, ex.name) : sug.kg;
+      ex.log.forEach(s => { if (!s.done) s.kg = kg ?? ""; });
       save();
       wrap.remove();
       const y = window.scrollY;
@@ -698,7 +831,7 @@ function refreshCard(p) {
         </div>`);
         continue;
       }
-      if (ex.pattern === "core" || !needsRefresh(performances(state.history, ex.name))) continue;
+      if (ex.pattern === "core" || !needsRefresh(performances(progressHistory(state.history), ex.name))) continue;
       const opts = PATTERNS[ex.pattern].options;
       const alt = opts[(opts.indexOf(ex.name) + 1) % opts.length];
       rows.push(`<div class="lift">
