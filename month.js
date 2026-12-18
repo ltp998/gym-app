@@ -220,7 +220,7 @@ function monthStats(key) {
   const km = Math.round(outE.reduce((n, e) => n + (e.outdoor.km || 0), 0) * 10) / 10;
   const climb = outE.reduce((n, e) => n + (e.outdoor.elev || 0), 0);
   // XP and records earned inside the month: game state at month end minus the day before it started.
-  const upTo = date => gamify(state.history.filter(e => e.date <= date), state.weights.filter(w => w.date <= date), state.profile, date);
+  const upTo = date => gamify(state.history.filter(e => e.date <= date), state.weights.filter(w => w.date <= date), state.profile, date, (state.skips || []).filter(k => k.date <= date));
   const end = upTo(last < now ? last : now), start = upTo(addDays(first, -1));
   const prs = end.prList.filter(p => monthKey(p.date) === key);
   const rated = gymE.filter(e => e.feel && e.feel.effort);

@@ -75,7 +75,7 @@ function fmtRecord(p) {
 }
 
 function game() {
-  return gamify(state.history, state.weights, state.profile, todayISO());
+  return gamify(state.history, state.weights, state.profile, todayISO(), state.skips);
 }
 
 function finishWorkout() {
@@ -540,7 +540,7 @@ function renderProgress() {
     <div class="card">
       <div class="ex-head"><h3>Level ${g.level} · ${esc(g.title)}</h3><span class="streak">${g.streak ? `🔥 ${g.streak} ${g.streak === 1 ? "week" : "weeks"}` : ""}</span></div>
       ${xpBar(g)}
-      <p class="muted small">XP: workout 100 + 5 per set · cardio and outdoor 1 per minute · 1 per 10 m climbed · weight record 50 · rep record 20 · quest 150. The streak counts weeks where you hit all your gym days.</p>
+      <p class="muted small">XP: workout 100 + 5 per set · cardio and outdoor 1 per minute · 1 per 10 m climbed · weight record 50 · rep record 20 · quest 150. The streak counts weeks where you hit all your gym days; days missed for sickness or injury pause it instead of breaking it.</p>
     </div>
     <div class="card">
       <h3>Badges · ${g.badges.filter(b => b.earned).length} / ${g.badges.length}</h3>
@@ -846,7 +846,7 @@ function questCard(g, full) {
           <span class="q-text">${esc(q.text)}</span>
           <span class="q-val">${q.value}${q.unit ? " " + q.unit : ""} / ${q.goal}${q.unit ? " " + q.unit : ""}</span>
         </div>`).join("")}
-      ${full ? `<p class="muted small">XP: workout 100 + 5 per set · cardio and outdoor 1 per minute · 1 per 10 m climbed · weight record 50 · rep record 20 · quest 150. The streak counts weeks where you hit all your gym days.</p>` : ""}
+      ${full ? `<p class="muted small">XP: workout 100 + 5 per set · cardio and outdoor 1 per minute · 1 per 10 m climbed · weight record 50 · rep record 20 · quest 150. The streak counts weeks where you hit all your gym days; days missed for sickness or injury pause it instead of breaking it.</p>` : ""}
     </div>`;
 }
 
