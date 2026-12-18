@@ -75,7 +75,7 @@ function fmtRecord(p) {
 }
 
 function game() {
-  return gamify(state.history, state.weights, state.profile, todayISO());
+  return gamify(state.history, state.weights, state.profile, todayISO(), state.skips);
 }
 
 function finishWorkout() {
@@ -508,7 +508,7 @@ function renderProgress() {
   const weights = state.weights;
 
   const g = game();
-  const seg = [["overview", "Overview"], ["lifts", "Lifts"], ["badges", "Badges"], ["history", "History"]];
+  const seg = [["overview", "Week"], ["month", "Month"], ["lifts", "Lifts"], ["badges", "Badges"], ["history", "History"]];
   const v = progressView;
   let body = "";
   if (v === "overview") {
@@ -533,12 +533,14 @@ function renderProgress() {
       ${weights.length ? `<p class="muted small">Latest ${weights[weights.length - 1].kg} kg on ${fmtDate(weights[weights.length - 1].date)}${weights.length > 1 ? ` · ${(weights[weights.length - 1].kg - weights[0].kg >= 0 ? "+" : "")}${(weights[weights.length - 1].kg - weights[0].kg).toFixed(1)} kg since ${fmtDate(weights[0].date)}` : ""}</p>` : `<p class="muted small">Weigh yourself in the morning, once a week, for a fair comparison.</p>`}
       ${sparkline(weights.map(w => w.kg))}
     </div>`;
+  } else if (v === "month") {
+    body = monthView();
   } else if (v === "badges") {
     body = `
     <div class="card">
       <div class="ex-head"><h3>Level ${g.level} · ${esc(g.title)}</h3><span class="streak">${g.streak ? `🔥 ${g.streak} ${g.streak === 1 ? "week" : "weeks"}` : ""}</span></div>
       ${xpBar(g)}
-      <p class="muted small">XP: workout 100 + 5 per set · cardio and outdoor 1 per minute · 1 per 10 m climbed · weight record 50 · rep record 20 · quest 150. The streak counts weeks where you hit all your gym days.</p>
+      <p class="muted small">XP: workout 100 + 5 per set · cardio and outdoor 1 per minute · 1 per 10 m climbed · weight record 50 · rep record 20 · quest 150. The streak counts weeks where you hit all your gym days; days missed for sickness or injury pause it instead of breaking it.</p>
     </div>
     <div class="card">
       <h3>Badges · ${g.badges.filter(b => b.earned).length} / ${g.badges.length}</h3>
@@ -574,6 +576,7 @@ function renderProgress() {
     ${body}`;
 
   app.querySelectorAll("[data-seg]").forEach(b => b.onclick = () => { progressView = b.dataset.seg; render(); });
+  if (v === "month") bindMonthView();
   const sa = document.getElementById("show-all");
   if (sa) sa.onclick = () => {
     showAllActivity = true;
@@ -586,7 +589,7 @@ function renderProgress() {
   const lo = document.getElementById("log-outdoor");
   if (lo) lo.onclick = () => openOutdoor();
   const ap = document.getElementById("add-past");
-  if (ap) ap.onclick = openAddPast;
+  if (ap) ap.onclick = () => openAddPast();
 
   const bw = document.getElementById("bw-save");
   if (bw) bw.onclick = () => {
@@ -843,16 +846,17 @@ function questCard(g, full) {
           <span class="q-text">${esc(q.text)}</span>
           <span class="q-val">${q.value}${q.unit ? " " + q.unit : ""} / ${q.goal}${q.unit ? " " + q.unit : ""}</span>
         </div>`).join("")}
-      ${full ? `<p class="muted small">XP: workout 100 + 5 per set · cardio and outdoor 1 per minute · 1 per 10 m climbed · weight record 50 · rep record 20 · quest 150. The streak counts weeks where you hit all your gym days.</p>` : ""}
+      ${full ? `<p class="muted small">XP: workout 100 + 5 per set · cardio and outdoor 1 per minute · 1 per 10 m climbed · weight record 50 · rep record 20 · quest 150. The streak counts weeks where you hit all your gym days; days missed for sickness or injury pause it instead of breaking it.</p>` : ""}
     </div>`;
 }
 
 // Pick a workout and a date, then fill it in on the normal session screen.
-function openAddPast() {
+function openAddPast(date) {
   if (state.active) return alert("Finish or cancel the workout in progress first.");
   const p = program();
-  const pick = { w: p.workouts[0].id };
-  const yesterday = isoOf(Date.now() - 86400000);
+  const planned = date && buildProgram(state.profile).week[weekdayOf(date)].workoutId;
+  const pick = { w: planned || p.workouts[0].id };
+  const yesterday = date || isoOf(Date.now() - 86400000);
   openSheet(`
     <h3>Add a past gym workout</h3>
     <p class="muted small">For a workout you forgot to start in the app.</p>

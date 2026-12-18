@@ -67,16 +67,21 @@ const BADGES = [
   { id: "streak12", icon: "☄️", name: "12-week streak", test: s => s.bestStreak >= 12 },
   { id: "ton", icon: "🐘", name: "10,000 kg in one workout", test: s => s.maxVolume >= 10000 },
   { id: "quests10", icon: "🎯", name: "10 quests done", test: s => s.quests >= 10 },
+  { id: "perfectMonth", icon: "📅", name: "Perfect month", test: s => s.perfectMonths >= 1 },
 ];
 
+// Sick or injured on a planned gym day: the week streak pauses instead of breaking.
+const EXCUSED = ["sick", "injury"];
+
 // today: ISO date. Returns everything the UI needs.
-function gamify(history, weights, profile, today) {
+// skips: missed-day reasons [{date, reason}] (optional).
+function gamify(history, weights, profile, today, skips = []) {
   const gymGoal = profile.trainDays.length;
   const entries = [...history].sort((a, b) => a.date.localeCompare(b.date));
   const best = {}; // exercise name -> best weight so far and the top set of every session
   const weeks = {}; // monday -> weekly totals
-  const week = m => (weeks[m] = weeks[m] || { gym: 0, cardioMin: 0, climb: 0, prs: 0, weighIns: 0, sets: 0, outdoor: 0 });
-  const s = { xp: 0, workouts: 0, prs: 0, hikes: 0, climb: 0, outdoorKm: 0, maxVolume: 0, quests: 0, bestStreak: 0, prList: [] };
+  const week = m => (weeks[m] = weeks[m] || { gym: 0, cardioMin: 0, climb: 0, prs: 0, weighIns: 0, sets: 0, outdoor: 0, excused: 0 });
+  const s = { xp: 0, workouts: 0, prs: 0, hikes: 0, climb: 0, outdoorKm: 0, maxVolume: 0, quests: 0, bestStreak: 0, perfectMonths: 0, prList: [] };
 
   for (const e of entries) {
     const w = week(mondayOf(e.date));
@@ -128,6 +133,24 @@ function gamify(history, weights, profile, today) {
     }
   }
   for (const wt of weights) week(mondayOf(wt.date)).weighIns++;
+  const trainDay = iso => profile.trainDays.includes((new Date(iso + "T12:00:00").getDay() + 6) % 7);
+  for (const sk of skips) {
+    if (sk.date <= today && EXCUSED.includes(sk.reason) && trainDay(sk.date) && !entries.some(e => e.date === sk.date)) week(mondayOf(sk.date)).excused++;
+  }
+
+  // Perfect month: every finished calendar month since the first workout with as many gym workouts as planned gym days.
+  const gymDates = entries.filter(e => e.exercises.length).map(e => e.date);
+  const nextMonth = m => addDays(`${m}-28`, 7).slice(0, 7);
+  if (gymDates.length) {
+    let m = gymDates[0].slice(0, 7);
+    if (!gymDates[0].endsWith("-01")) m = nextMonth(m); // start with the first full month
+    for (; m < today.slice(0, 7); m = nextMonth(m)) {
+      let planned = 0;
+      for (let d = `${m}-01`; d.slice(0, 7) === m; d = addDays(d, 1)) if (trainDay(d)) planned++;
+      const done = gymDates.filter(d => d.slice(0, 7) === m).length;
+      if (planned && done >= planned) s.perfectMonths++;
+    }
+  }
 
   // Walk every week from the first activity to this week: quests and streaks.
   const thisMonday = mondayOf(today);
@@ -139,6 +162,7 @@ function gamify(history, weights, profile, today) {
       if (q.value(w) >= q.goal) { s.quests++; s.xp += XP.quest; }
     }
     if (w.gym >= gymGoal) streak++;
+    else if (w.gym + w.excused >= gymGoal) {} // sick or injured: the streak pauses
     else if (m !== thisMonday) streak = 0; // the current week can still be completed
     s.bestStreak = Math.max(s.bestStreak, streak);
   }
