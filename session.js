@@ -2,6 +2,8 @@
 // Uses the globals from app.js (state, save, render, app, title, esc, program).
 
 let restTicker = null;
+let openDone = new Set(); // finished exercises opened again by hand (screen only, not saved)
+let progressView = "overview"; // Progress tab segment
 const CARDIO_TYPES = ["Treadmill", "Bike", "Stairs", "Rowing", "Elliptical", "Other"];
 let audioCtx = null;
 
@@ -51,6 +53,7 @@ function startWorkout(workoutId, date) {
     }),
   };
   state.restEnd = null;
+  openDone = new Set();
   save();
   render();
 }
@@ -211,19 +214,29 @@ function renderSession() {
   title.textContent = a.name;
   const firstMain = a.exercises.findIndex(ex => ex.main && !isAssisted(ex.name));
   const warm = (ex, i) => (!a.date && ex.main && !isAssisted(ex.name) ? warmup(toNum(ex.log[0] && ex.log[0].kg), i === firstMain) : "");
-  app.innerHTML = `
-    <div class="eyebrow">${a.date ? `Adding a past workout · ${fmtDate(a.date)}` : `In progress · <span id="elapsed">${fmtClock((Date.now() - a.started) / 1000)}</span>`}</div>
-    ${a.date ? "" : readinessCard(a)}
-    ${a.exercises.map((ex, i) => `
+  const allDone = ex => ex.log.length && ex.log.every(s => s.done);
+  const doneCount = a.exercises.filter(allDone).length;
+  const c = a.cardio || {};
+  const exCard = (ex, i) => {
+    // A finished exercise folds into one line, so the next one is near the top.
+    if (allDone(ex) && !openDone.has(i)) {
+      const top = ex.log.reduce((m, s) => (toNum(s.kg) > toNum(m.kg) ? s : m), ex.log[0]);
+      return `<div class="card" style="padding: 0"><button class="ex-done" data-open="${i}">
+          <span class="tick">✓</span>
+          <span><div class="name">${esc(ex.name)}</div><div class="muted">${ex.log.length} sets · ${esc(fmtSet(ex.name, { kg: toNum(top.kg), reps: top.reps }))}</div></span>
+        </button></div>`;
+    }
+    const w = warm(ex, i);
+    return `
       <div class="card">
         <div class="ex-head">
           <h3>${esc(ex.name)}</h3>
-          <span class="muted small">${ex.sets} × ${esc(ex.reps)}</span>
+          <span class="dose">${ex.sets} × ${esc(ex.reps)}</span>
+          <button class="icon-btn" data-swap="${i}" aria-label="Machine busy? Swap ${esc(ex.name)} for today">⇄</button>
         </div>
-        <button class="link swap-now" data-swap="${i}">Machine busy? Swap for today</button>
-        ${ex.last ? `<div class="muted small">Last time: ${esc(ex.last)}</div>` : ""}
-        <div class="tip small">${esc(ex.tip)}</div>
-        ${warm(ex, i) ? `<div class="warm small">${esc(warm(ex, i))}</div>` : ""}
+        ${ex.last ? `<div class="ex-info">Last time: ${esc(ex.last)}</div>` : ""}
+        ${ex.tip ? `<div class="tip small">${esc(ex.tip)}</div>` : ""}
+        ${w ? `<div class="warm small">${esc(w)}</div>` : ""}
         <div class="set-row set-head"><span>Set</span><span>${isAssisted(ex.name) ? "kg help" : "kg"}</span><span>${isTimed(ex) ? "sec" : "reps"}</span><span></span></div>
         ${ex.log.map((s, j) => `
           <div class="set-row ${s.done ? "done" : ""}">
@@ -232,20 +245,34 @@ function renderSession() {
             <input type="number" inputmode="numeric" value="${esc(s.reps)}" data-ex="${i}" data-set="${j}" data-field="reps" placeholder="${topReps(ex.reps)}">
             <button class="check" data-ex="${i}" data-set="${j}" aria-label="Set done">✓</button>
           </div>`).join("")}
-        <button class="link" data-add="${i}">+ Add set</button>
-      </div>`).join("")}
-    <div class="card">
-      <h3>Cardio</h3>
+        <button class="link" data-add="${i}">+ Add set</button>${allDone(ex) ? `<button class="link" data-fold="${i}" style="float: right">Fold</button>` : ""}
+      </div>`;
+  };
+  app.innerHTML = `
+    <div class="session-meta">${a.date
+      ? `<span>Adding a past workout · ${fmtDate(a.date)}</span>`
+      : `<span>In progress · <span id="elapsed">${fmtClock((Date.now() - a.started) / 1000)}</span></span>`}
+      <span>${doneCount} of ${a.exercises.length} done</span></div>
+    ${a.date ? "" : readinessCard(a)}
+    ${a.exercises.map(exCard).join("")}
+    <details class="card" id="cardio" ${c.type || c.min || openDone.has("cardio") ? "open" : ""}>
+      <summary><h3>Cardio</h3><span class="muted">optional</span></summary>
       <p class="muted small">Did any cardio before or after lifting? Leave empty if not.</p>
-      ${chips("cardioType", CARDIO_TYPES.map(t => [t, t]), (a.cardio || {}).type || "")}
+      ${chips("cardioType", CARDIO_TYPES.map(t => [t, t]), c.type || "")}
       <div class="row">
-        <div><label for="c-min">Minutes</label><input id="c-min" type="number" inputmode="numeric" value="${esc((a.cardio || {}).min || "")}" placeholder="0"></div>
-        <div><label for="c-km">Distance (km, optional)</label><input id="c-km" type="text" inputmode="decimal" value="${esc((a.cardio || {}).km || "")}" placeholder="–"></div>
+        <div><label for="c-min">Minutes</label><input id="c-min" type="number" inputmode="numeric" value="${esc(c.min || "")}" placeholder="0"></div>
+        <div><label for="c-km">Distance (km)</label><input id="c-km" type="text" inputmode="decimal" value="${esc(c.km || "")}" placeholder="optional"></div>
       </div>
-    </div>
+    </details>
     <button class="btn" id="finish">Finish workout</button>
     <button class="btn danger" id="discard">Cancel workout</button>
     <div style="height:70px"></div>`;
+
+  const keepScroll = () => {
+    const y = window.scrollY;
+    render();
+    window.scrollTo(0, y);
+  };
 
   app.querySelectorAll("input[data-field]").forEach(inp => inp.oninput = () => {
     const s = a.exercises[inp.dataset.ex].log[inp.dataset.set];
@@ -286,6 +313,8 @@ function renderSession() {
   });
 
   app.querySelectorAll("[data-swap]").forEach(b => b.onclick = () => openSessionSwap(Number(b.dataset.swap)));
+  app.querySelectorAll("[data-open]").forEach(b => b.onclick = () => { openDone.add(Number(b.dataset.open)); keepScroll(); });
+  app.querySelectorAll("[data-fold]").forEach(b => b.onclick = () => { openDone.delete(Number(b.dataset.fold)); keepScroll(); });
   const lt = document.getElementById("light-toggle");
   if (lt) lt.onclick = () => {
     toggleLight(a);
@@ -293,6 +322,7 @@ function renderSession() {
     render();
     window.scrollTo(0, y);
   };
+  document.getElementById("cardio").ontoggle = e => { e.target.open ? openDone.add("cardio") : openDone.delete("cardio"); };
   const cardio = () => (a.cardio = a.cardio || {});
   app.querySelector('[data-chips="cardioType"]').addEventListener("click", e => {
     const b = e.target.closest(".chip");
@@ -337,7 +367,7 @@ function readinessCard(a) {
         <button class="btn secondary" id="light-toggle">Make it a light day (−10 %)</button>
       </div>`;
   }
-  return `${pain ? `<div class="card nudge">${pain}</div>` : ""}<button class="link" id="light-toggle">Slept badly or feeling off? Make it a light day (−10 %)</button>`;
+  return `${pain ? `<div class="card nudge">${pain}</div>` : ""}<button class="link" id="light-toggle">Feeling off? Make it a light day (−10&nbsp;%)</button>`;
 }
 
 // Switches the planned weights of sets not done yet between normal and about 10 % lighter.
@@ -478,18 +508,21 @@ function renderProgress() {
   const weights = state.weights;
 
   const g = game();
-  app.innerHTML = `
-    ${questCard(g, true)}
+  const seg = [["overview", "Overview"], ["lifts", "Lifts"], ["badges", "Badges"], ["history", "History"]];
+  const v = progressView;
+  let body = "";
+  if (v === "overview") {
+    body = `
+    <div class="section"><span>This week</span></div>
     <div class="card">
       <div class="stats">
-        <div class="stat"><b>${thisWeek} / ${state.profile.trainDays.length}</b><span>workouts this week</span></div>
-        <div class="stat"><b>${cardioWeek} min</b><span>gym cardio this week</span></div>
-        <div class="stat"><b>${kmWeek} km</b><span>outdoors this week</span></div>
-        <div class="stat"><b>${elevWeek} m</b><span>climbed this week</span></div>
+        <div class="stat"><b>${thisWeek} / ${state.profile.trainDays.length}</b><span>workouts</span></div>
+        <div class="stat"><b>${cardioWeek} min</b><span>gym cardio</span></div>
+        <div class="stat"><b>${kmWeek} km</b><span>outdoors</span></div>
+        <div class="stat"><b>${elevWeek} m</b><span>climbed</span></div>
       </div>
-      <button class="btn secondary" id="log-outdoor">+ Log hike or outdoor cardio</button>
-      <button class="btn secondary" id="add-past">+ Add a past gym workout</button>
     </div>
+    ${questCard(g, false)}
     ${feelCard(h)}
     <div class="card">
       <h3>Body weight</h3>
@@ -499,29 +532,48 @@ function renderProgress() {
       </div>
       ${weights.length ? `<p class="muted small">Latest ${weights[weights.length - 1].kg} kg on ${fmtDate(weights[weights.length - 1].date)}${weights.length > 1 ? ` · ${(weights[weights.length - 1].kg - weights[0].kg >= 0 ? "+" : "")}${(weights[weights.length - 1].kg - weights[0].kg).toFixed(1)} kg since ${fmtDate(weights[0].date)}` : ""}</p>` : `<p class="muted small">Weigh yourself in the morning, once a week, for a fair comparison.</p>`}
       ${sparkline(weights.map(w => w.kg))}
+    </div>`;
+  } else if (v === "badges") {
+    body = `
+    <div class="card">
+      <div class="ex-head"><h3>Level ${g.level} · ${esc(g.title)}</h3><span class="streak">${g.streak ? `🔥 ${g.streak} ${g.streak === 1 ? "week" : "weeks"}` : ""}</span></div>
+      ${xpBar(g)}
+      <p class="muted small">XP: workout 100 + 5 per set · cardio and outdoor 1 per minute · 1 per 10 m climbed · weight record 50 · rep record 20 · quest 150. The streak counts weeks where you hit all your gym days.</p>
     </div>
     <div class="card">
       <h3>Badges · ${g.badges.filter(b => b.earned).length} / ${g.badges.length}</h3>
       <div class="badges">
         ${g.badges.map(b => `<div class="badge ${b.earned ? "earned" : ""}"><span>${b.earned ? b.icon : "🔒"}</span>${esc(b.name)}</div>`).join("")}
       </div>
-      ${g.prList.length ? `<h3 class="sub">Latest records</h3>` + g.prList.slice(-5).reverse().map(p => `<div class="muted small">📈 ${fmtDate(p.date)} · ${fmtRecord(p)}</div>`).join("") : ""}
     </div>
+    ${g.prList.length ? `<div class="card"><h3>Latest records</h3>` + g.prList.slice(-5).reverse().map(p => `<div class="muted small">📈 ${fmtDate(p.date)} · ${fmtRecord(p)}</div>`).join("") + `</div>` : ""}`;
+  } else if (v === "lifts") {
+    body = `
     <div class="card">
-      <h3>Lifts</h3>
       ${groups.length ? `<p class="muted small">The line shows estimated strength (weight and reps together). Tap a lift for its history.</p>` + groups.map(g => `
         <div class="eyebrow group">${esc(g.name)}</div>
         ${g.names.map(liftRow).join("")}`).join("") : `<p class="muted small">Finish your first workout and your lifts show up here.</p>`}
+    </div>`;
+  } else {
+    body = `
+    <div class="btn-row">
+      <button class="btn secondary" id="log-outdoor">+ Hike or outdoor</button>
+      <button class="btn secondary" id="add-past">+ Past gym workout</button>
     </div>
+    <div class="section"><span>Recent activity</span></div>
     <div class="card">
-      <h3>Recent activity</h3>
       ${h.length ? `<p class="muted small">Tap an entry to fix a typo or delete it.</p>` + h.map((e, i) => ({ e, i })).slice(showAllActivity ? 0 : -20).reverse().map(({ e, i }) => `
         <button class="lift entry" data-entry="${i}">
           <div><div class="name">${esc(e.name)}</div><div class="muted small">${fmtDate(e.date)} · ${entrySummary(e)}</div></div>
           <b>${e.outdoor ? `${e.outdoor.km || 0} km` : `${sessionVolume(e).toLocaleString("en")} kg`}</b>
         </button>`).join("") + (h.length > 20 && !showAllActivity ? `<button class="btn secondary" id="show-all">Show all ${h.length} entries</button>` : "") : `<p class="muted small">No workouts yet.</p>`}
     </div>`;
+  }
+  app.innerHTML = `
+    <div class="segmented" role="tablist">${seg.map(([k, l]) => `<button role="tab" data-seg="${k}" aria-selected="${k === v}">${l}</button>`).join("")}</div>
+    ${body}`;
 
+  app.querySelectorAll("[data-seg]").forEach(b => b.onclick = () => { progressView = b.dataset.seg; render(); });
   const sa = document.getElementById("show-all");
   if (sa) sa.onclick = () => {
     showAllActivity = true;
@@ -530,12 +582,14 @@ function renderProgress() {
     window.scrollTo(0, y);
   };
   app.querySelectorAll("[data-lift]").forEach(b => b.onclick = () => openLift(b.dataset.lift));
-
-  document.getElementById("log-outdoor").onclick = () => openOutdoor();
-  document.getElementById("add-past").onclick = openAddPast;
   app.querySelectorAll("[data-entry]").forEach(b => b.onclick = () => openEntryEditor(Number(b.dataset.entry)));
+  const lo = document.getElementById("log-outdoor");
+  if (lo) lo.onclick = () => openOutdoor();
+  const ap = document.getElementById("add-past");
+  if (ap) ap.onclick = openAddPast;
 
-  document.getElementById("bw-save").onclick = () => {
+  const bw = document.getElementById("bw-save");
+  if (bw) bw.onclick = () => {
     const kg = toNum(document.getElementById("bw").value);
     if (!(kg >= 35 && kg <= 250)) return;
     const date = todayISO();
@@ -775,7 +829,7 @@ function openEntryEditor(idx) {
 
 // Level, streak and this week's quests. `full` adds the XP rules (Progress tab).
 function questCard(g, full) {
-  return `<div class="card quest-card" ${full ? "" : `id="quest-card"`}>
+  return `<div class="card quest-card">
       <div class="ex-head">
         <h3>Level ${g.level} · ${esc(g.title)}</h3>
         <span class="streak">${g.streak ? `🔥 ${g.streak} ${g.streak === 1 ? "week" : "weeks"}` : ""}</span>
