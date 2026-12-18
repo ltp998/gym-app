@@ -229,20 +229,33 @@ function weekStrip(p, selected) {
   }).join("") + `</div>`;
 }
 
-function workoutCard(w, withSwap) {
-  return `<div class="card">
-    <div class="eyebrow">${w.exercises.length} exercises</div>
-    <h2>${esc(w.name)}</h2>
-    ${w.exercises.map(ex => `
+function fmtRest(s) {
+  return s >= 120 ? s / 60 + " min" : s + " s";
+}
+
+// One line per exercise. The Program tab adds rest, role and a swap button.
+function exRows(w, withSwap) {
+  return `<div class="exlist">${w.exercises.map(ex => `
       <div class="exercise">
         <div>
           <div class="name">${esc(ex.name)}</div>
-          <div class="muted small">Rest ${ex.rest >= 120 ? ex.rest / 60 + " min" : ex.rest + " s"}</div>
-          ${withSwap ? `<button class="swap" data-key="${ex.key}" data-pattern="${ex.pattern}">Swap exercise</button>` : ""}
+          ${withSwap ? `<div class="sub">Rest ${fmtRest(ex.rest)} · ${ex.main ? "main lift" : "accessory"}</div>` : ""}
         </div>
-        <div class="dose"><b>${ex.sets} × ${esc(ex.reps)}</b><span class="muted small">${ex.main ? "main lift" : "accessory"}</span></div>
-      </div>`).join("")}
-  </div>`;
+        <div class="right">
+          <span class="dose">${ex.sets} × ${esc(ex.reps)}</span>
+          ${withSwap ? `<button class="icon-btn swap" data-key="${ex.key}" data-pattern="${ex.pattern}" aria-label="Swap ${esc(ex.name)}">⇄</button>` : ""}
+        </div>
+      </div>`).join("")}</div>`;
+}
+
+function workoutCard(w, withSwap, startBtn, foot) {
+  return `<div class="card hero">
+      <h2>${esc(w.name)}</h2>
+      <div class="meta">${w.exercises.length} exercises · about ${state.profile.sessionMin} min</div>
+      ${startBtn || ""}
+      ${exRows(w, withSwap)}
+      ${foot || ""}
+    </div>`;
 }
 
 // The plan for one weekday: its workout, or the flexible / rest day card.
@@ -250,33 +263,34 @@ function dayPlan(p, d, withSwap) {
   const t = todayIndex();
   const day = p.week[d];
   const byId = Object.fromEntries(p.workouts.map(w => [w.id, w]));
-  const when = d === t ? `Today · ${day.name}` : DAY_NAMES_LONG[d];
+  const when = d === t ? `Today · ${DAY_NAMES_LONG[d]}` : DAY_NAMES_LONG[d];
 
   // On the Today tab each workout gets a start button; the Program tab is for planning and swaps.
   const start = (id, label) => withSwap ? "" : `<button class="btn" data-start="${id}">${label}</button>`;
   const doneToday = d === t && state.history.some(e => e.date === todayISO() && e.exercises.length);
-  const change = !withSwap && d === t ? `<button class="btn secondary" id="change-day">Change today's workout</button>` : "";
+  const change = !withSwap && d === t ? `<div class="card-foot"><button class="link" id="change-day">Change today's workout</button></div>` : "";
   const changed = day.changed ? " · changed" : "";
+  const head = (text, done) => `<div class="section"><span>${text}${done ? " · done ✓" : ""}</span></div>`;
 
   if (day.workoutId) {
-    return `<div class="eyebrow">${when}${changed}${doneToday ? " · done ✓" : ""}</div>` +
-      start(day.workoutId, doneToday ? "Start again" : "Start workout") + workoutCard(byId[day.workoutId], withSwap) + change;
+    return head(when + changed, doneToday) +
+      workoutCard(byId[day.workoutId], withSwap, start(day.workoutId, doneToday ? "Start again" : "Start workout"), change);
   }
 
   if (day.hike) {
     // Optional gym session is the full-body workout, or the first one if there is none.
     const optional = p.workouts.find(w => w.focus === "full") || p.workouts[0];
-    return `<div class="card">
-        <div class="eyebrow">${when}</div>
+    return head(when + changed) + `<div class="card">
         <h2>Flexible day</h2>
-        <p class="muted">Pick what fits the chance and how you feel:</p>
-        <p><b>Hike</b><br><span class="muted small">Bring water and eat some protein afterwards.</span></p>
-        <p><b>Outdoor cardio</b><br><span class="muted small">30–60 min of easy running, cycling or brisk walking. You should still be able to talk.</span></p>
-        <p><b>Gym</b><br><span class="muted small">The optional session below. Go lighter if you are tired from the week.</span></p>
+        <p class="muted small">Pick what fits the chance and how you feel.</p>
+        <div class="options">
+          <div><b>Hike</b><div class="muted small">Bring water and eat some protein afterwards.</div></div>
+          <div><b>Outdoor cardio</b><div class="muted small">30–60 min of easy running, cycling or brisk walking. You should still be able to talk.</div></div>
+          <div><b>Gym</b><div class="muted small">The optional session below. Go lighter if you are tired from the week.</div></div>
+        </div>
         ${withSwap ? "" : `<button class="btn secondary" id="flex-outdoor">Log hike or outdoor cardio</button>`}
-      </div>
-      <div class="eyebrow">Optional gym${doneToday ? " · done ✓" : ""}</div>` +
-      start(optional.id, "Start gym session") + workoutCard(optional, withSwap) + change;
+      </div>` +
+      head("Optional gym", doneToday) + workoutCard(optional, withSwap, start(optional.id, "Start gym session"), change);
   }
 
   let next = null;
@@ -284,12 +298,12 @@ function dayPlan(p, d, withSwap) {
     const nd = p.week[(d + i) % 7];
     if (nd.workoutId) next = nd;
   }
-  return `<div class="card">
-      <div class="eyebrow">${when}</div>
+  return head(when + changed) + `<div class="card">
       <h2>Rest day</h2>
-      <p class="muted">Recovery is when you get stronger. A walk is a good idea.</p>
+      <p class="muted small">Recovery is when you get stronger. A walk is a good idea.</p>
       <p class="muted small">Next workout: ${esc(byId[next.workoutId].name)} on ${DAY_NAMES_LONG[next.day]}.</p>
-    </div>${change}`;
+      ${change}
+    </div>`;
 }
 
 function bindDayTaps() {
@@ -338,8 +352,8 @@ function statsCard() {
   const pr = state.profile;
   const s = bodyStats(pr);
   const hours = Math.round(pr.trainDays.length * pr.sessionMin / 6) / 10;
-  return `<div class="card">
-      <h3>Your numbers</h3>
+  return `<div class="section"><span>Your numbers</span></div>
+    <div class="card">
       <div class="stats">
         <div class="stat"><b>${s.bmi}</b><span>BMI · ${s.bmiLabel}</span></div>
         <div class="stat"><b>${s.protein} g</b><span>protein a day</span></div>
@@ -350,14 +364,27 @@ function statsCard() {
     </div>`;
 }
 
+// Level, streak and quest count in one small card; tap for the full list in Progress.
+function questMini(g) {
+  const done = g.quests.filter(q => q.done).length;
+  return `<button class="card quest-mini" id="quest-card">
+      <div class="top"><b>Level ${g.level} · ${esc(g.title)}</b><span class="streak">${g.streak ? `🔥 ${g.streak} ${g.streak === 1 ? "week" : "weeks"}` : ""}</span></div>
+      <div class="xpbar"><i style="width:${Math.round((g.into / g.span) * 100)}%"></i></div>
+      <div class="foot"><span>${g.into} / ${g.span} XP to level ${g.level + 1}</span><span>Quests ${done} of ${g.quests.length} ›</span></div>
+    </button>`;
+}
+
 function renderToday() {
   const p = program();
   const t = todayIndex();
   title.textContent = state.profile.name ? `Hi, ${state.profile.name}` : "Today";
-  const back = selectedDay !== t ? `<button class="btn secondary" id="to-today">Back to today</button>` : "";
-  app.innerHTML = `${backupNudge()}${questCard(game(), false)}<div class="card">${weekStrip(p, selectedDay)}${back}</div>${dayPlan(p, selectedDay, false)}${statsCard()}`;
+  const back = selectedDay !== t ? `<button id="to-today">Back to today</button>` : "";
+  app.innerHTML = `${backupNudge()}${questMini(game())}
+    <div class="section"><span>This week</span>${back}</div>
+    ${weekStrip(p, selectedDay)}
+    ${dayPlan(p, selectedDay, false)}`;
   bindDayTaps();
-  document.getElementById("quest-card").onclick = () => { tab = "progress"; render(); };
+  document.getElementById("quest-card").onclick = () => { tab = "progress"; progressView = "overview"; render(); };
   const nb = document.getElementById("nudge-backup");
   if (nb) nb.onclick = exportData;
   const b = document.getElementById("to-today");
@@ -370,21 +397,25 @@ function renderProgram() {
   title.textContent = "Program";
   app.innerHTML = `
     <div class="card">
-      <div class="eyebrow">Your plan</div>
-      <h2>${esc(goal)} · ${p.workouts.filter(w => !w.extra).length} days a week</h2>
-      <p class="muted small">Tap a day to see its plan.</p>
-      ${weekStrip(p, selectedDay)}
+      <h2>${esc(goal)}</h2>
+      <div class="muted small">${p.workouts.filter(w => !w.extra).length} gym days a week · tap a day to see its plan</div>
+      <div class="week-wrap">${weekStrip(p, selectedDay)}</div>
     </div>
     ${refreshCard(p)}
     ${dayPlan(p, selectedDay, true)}
-    <div class="eyebrow">Extra workouts</div>
-    <p class="muted small">Not part of your week. Do one on a flexible day or instead of today's workout.</p>
-    ${p.workouts.filter(w => w.extra).map(w => workoutCard(w, true) + `<button class="btn secondary" data-today="${w.id}">Do ${esc(w.name)} today</button>`).join("")}
-    <div class="card">
-      <h3>Tips</h3>
+    <div class="section"><span>Extra workouts</span></div>
+    ${p.workouts.filter(w => w.extra).map(w => `
+      <details class="card">
+        <summary><h3>${esc(w.name)}</h3><span class="muted">${w.exercises.length} exercises</span></summary>
+        ${exRows(w, true)}
+        <button class="btn secondary" data-today="${w.id}">Do ${esc(w.name)} today</button>
+      </details>`).join("")}
+    <p class="muted small" style="margin: -4px 16px 0">Not part of your week. Do one on a flexible day or instead of today's workout.</p>
+    <div class="section"><span>Guide</span></div>
+    <details class="card">
+      <summary><h3>Training tips</h3><span class="muted">${p.notes.length}</span></summary>
       ${p.notes.map(n => `<p class="note">${esc(n)}</p>`).join("")}
-    </div>
-    ${statsCard()}`;
+    </details>`;
   bindDayTaps();
   app.querySelectorAll("[data-refresh]").forEach(b => b.onclick = () => {
     state.swaps[b.dataset.refresh] = b.dataset.alt;
@@ -426,23 +457,29 @@ function renderProfile() {
   const goal = GOALS.find(g => g[0] === pr.goal)[1];
   const level = LEVEL_LABELS.find(l => l[0] === pr.level)[1];
   title.textContent = "Profile";
+  const kv = (k, v) => `<div class="kv"><span>${k}</span><span>${esc(v)}</span></div>`;
   app.innerHTML = `
+    <div class="section"><span>${esc(pr.name || "You")}</span><button id="edit">Edit</button></div>
     <div class="card">
-      <h2>${esc(pr.name || "You")}</h2>
-      <p class="muted">${pr.age} years · ${pr.heightCm} cm · ${pr.weightKg} kg</p>
-      <p class="muted">${esc(goal)} · ${esc(level)}</p>
-      <p class="muted">Gym: ${pr.trainDays.map(d => DAY_NAMES[d]).join(", ")} · ${pr.sessionMin} min</p>
-      <p class="muted">Split: ${esc(SPLITS[pr.split || "auto"])}</p>
-      <p class="muted">Flexible days: ${pr.hikeDays.length ? pr.hikeDays.map(d => DAY_NAMES[d]).join(", ") : "none"}</p>
-      <button class="btn" id="edit">Edit profile</button>
+      ${kv("Age", `${pr.age} years`)}
+      ${kv("Height · weight", `${pr.heightCm} cm · ${pr.weightKg} kg`)}
+      ${kv("Goal", goal)}
+      ${kv("Experience", level)}
+      ${kv("Gym days", `${pr.trainDays.map(d => DAY_NAMES[d]).join(", ")} · ${pr.sessionMin} min`)}
+      ${kv("Split", SPLITS[pr.split || "auto"])}
+      ${kv("Flexible days", pr.hikeDays.length ? pr.hikeDays.map(d => DAY_NAMES[d]).join(", ") : "none")}
     </div>
+    ${statsCard()}
+    <div class="section"><span>Backup</span></div>
     <div class="card">
-      <h3>Backup</h3>
       <p class="muted small">Your data lives only on this phone. If you delete the app from the home screen or clear Safari data, it is gone. Save a backup to Files or iCloud Drive once a week.</p>
-      <p class="muted small">Storage: <b>${storageProtected ? "protected from automatic clean-up" : "not protected yet, keep backups"}</b></p>
-      <p class="muted small">Last backup: <b>${state.lastBackup ? fmtDate(state.lastBackup) : "never"}</b> · ${state.history.length} workouts, ${state.weights.length} weigh-ins</p>
-      <button class="btn secondary" id="export">Save backup</button>
-      <button class="btn secondary" id="import">Restore backup</button>
+      ${kv("Last backup", state.lastBackup ? fmtDate(state.lastBackup) : "never")}
+      ${kv("Saved data", `${state.history.length} workouts, ${state.weights.length} weigh-ins`)}
+      ${kv("Storage", storageProtected ? "protected from clean-up" : "not protected, keep backups")}
+      <div class="btn-row" style="margin-top: 10px">
+        <button class="btn" id="export">Save backup</button>
+        <button class="btn secondary" id="import">Restore</button>
+      </div>
       <input type="file" id="file" accept="application/json,.json" hidden>
     </div>
     <button class="btn danger" id="reset">Delete all data</button>`;
