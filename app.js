@@ -25,7 +25,7 @@ let selectedDay = todayIndex(); // weekday shown under the week strip
 const DAY_NAMES_LONG = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
 function emptyState() {
-  return { profile: null, swaps: {}, history: [], weights: [], active: null, restEnd: null };
+  return { profile: null, swaps: {}, history: [], weights: [], skips: [], active: null, restEnd: null };
 }
 
 function load() {
@@ -268,9 +268,13 @@ function dayPlan(p, d, withSwap) {
   // On the Today tab each workout gets a start button; the Program tab is for planning and swaps.
   const start = (id, label) => withSwap ? "" : `<button class="btn" data-start="${id}">${label}</button>`;
   const doneToday = d === t && state.history.some(e => e.date === todayISO() && e.exercises.length);
-  const change = !withSwap && d === t ? `<div class="card-foot"><button class="link" id="change-day">Change today's workout</button></div>` : "";
+  // Planned gym day not done yet: offer to log why it is skipped.
+  const skip = !withSwap && d === t && day.workoutId && !doneToday ? skipFor(todayISO()) : null;
+  const skipLink = !withSwap && d === t && day.workoutId && !doneToday
+    ? `<button class="link" id="skip-today">${skip ? `Skipped: ${reasonOf(skip.reason)[1]} ${esc(reasonOf(skip.reason)[2])}` : "Not going today?"}</button>` : "";
+  const change = !withSwap && d === t ? `<div class="card-foot${skipLink ? " split" : ""}"><button class="link" id="change-day">Change today's workout</button>${skipLink}</div>` : "";
   const changed = day.changed ? " · changed" : "";
-  const head = (text, done) => `<div class="section"><span>${text}${done ? " · done ✓" : ""}</span></div>`;
+  const head = (text, done) => `<div class="section"><span>${text}${done ? " · done ✓" : skip ? " · skipped" : ""}</span></div>`;
 
   if (day.workoutId) {
     return head(when + changed, doneToday) +
@@ -317,6 +321,8 @@ function bindDayTaps() {
   if (fo) fo.onclick = () => openOutdoor();
   const ch = document.getElementById("change-day");
   if (ch) ch.onclick = openChangeDay;
+  const sk = document.getElementById("skip-today");
+  if (sk) sk.onclick = () => openSkip(todayISO());
 }
 
 function openChangeDay() {
@@ -379,11 +385,12 @@ function renderToday() {
   const t = todayIndex();
   title.textContent = state.profile.name ? `Hi, ${state.profile.name}` : "Today";
   const back = selectedDay !== t ? `<button id="to-today">Back to today</button>` : "";
-  app.innerHTML = `${backupNudge()}${questMini(game())}
+  app.innerHTML = `${recapNudge()}${missedNudge()}${backupNudge()}${questMini(game())}
     <div class="section"><span>This week</span>${back}</div>
     ${weekStrip(p, selectedDay)}
     ${dayPlan(p, selectedDay, false)}`;
   bindDayTaps();
+  bindTodayMonthCards();
   document.getElementById("quest-card").onclick = () => { tab = "progress"; progressView = "overview"; render(); };
   const nb = document.getElementById("nudge-backup");
   if (nb) nb.onclick = exportData;
