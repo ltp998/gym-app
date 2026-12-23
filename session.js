@@ -38,19 +38,7 @@ function startWorkout(workoutId, date) {
     name: w.name,
     started: Date.now(),
     date: date || null,
-    exercises: w.exercises.map(ex => {
-      const sug = suggestion(ex, history);
-      if (!date && needsRefresh(performances(progressHistory(history), ex.name))) sug.text += " No progress in 6 sessions: consider a swap in the Program tab.";
-      const big = !date && outgrown(ex.name, history);
-      if (big) sug.text += ` You are near the heaviest dumbbells: consider ${big.alt} (swap in the Program tab).`;
-      return {
-        ...ex,
-        tip: sug.text,
-        planKg: sug.kg ?? "",
-        last: sug.last ? sug.last.sets.map(s => s.kg ? `${s.kg}×${s.reps}` : `${s.reps}`).join(", ") : "",
-        log: Array.from({ length: ex.sets }, () => ({ kg: sug.kg ?? "", reps: "", done: false })),
-      };
-    }),
+    exercises: w.exercises.map(ex => sessionExercise(ex, history, date)),
   };
   state.restEnd = null;
   openDone = new Set();
@@ -59,6 +47,21 @@ function startWorkout(workoutId, date) {
 }
 
 // Minutes since the start. Over 3 hours means Finish was forgotten, so use the planned length instead.
+// One exercise of a session, with its weight suggestion and empty sets.
+function sessionExercise(ex, history, date) {
+  const sug = suggestion(ex, history);
+  if (!date && needsRefresh(performances(progressHistory(history), ex.name))) sug.text += " No progress in 6 sessions: consider a swap in the Program tab.";
+  const big = !date && outgrown(ex.name, history);
+  if (big) sug.text += ` You are near the heaviest dumbbells: consider ${big.alt} (swap in the Program tab).`;
+  return {
+    ...ex,
+    tip: sug.text,
+    planKg: sug.kg ?? "",
+    last: sug.last ? sug.last.sets.map(s => s.kg ? `${s.kg}×${s.reps}` : `${s.reps}`).join(", ") : "",
+    log: Array.from({ length: ex.sets }, () => ({ kg: sug.kg ?? "", reps: "", done: false })),
+  };
+}
+
 function sessionMinutes(started) {
   const min = Math.max(1, Math.round((Date.now() - started) / 60000));
   return min > 180 ? state.profile.sessionMin : min;
@@ -260,7 +263,10 @@ function renderSession() {
             <input type="number" inputmode="numeric" value="${esc(s.reps)}" data-ex="${i}" data-set="${j}" data-field="reps" placeholder="${topReps(ex.reps)}">
             <button class="check" data-ex="${i}" data-set="${j}" aria-label="Set done">✓</button>
           </div>`).join("")}
-        <button class="link" data-add="${i}">+ Add set</button>${allDone(ex) ? `<button class="link" data-fold="${i}" style="float: right">Fold</button>` : ""}
+        <div class="ex-foot">
+          <button class="link" data-add="${i}">+ Add set</button>
+          ${allDone(ex) ? `<button class="link" data-fold="${i}">Fold</button>` : `<button class="link muted" data-remove="${i}">Remove</button>`}
+        </div>
       </div>`;
   };
   app.innerHTML = `
@@ -270,6 +276,7 @@ function renderSession() {
       <span>${doneCount} of ${a.exercises.length} done</span></div>
     ${a.date ? "" : readinessCard(a)}
     ${a.exercises.map(exCard).join("")}
+    <button class="btn secondary" id="add-ex">+ Add exercise</button>
     <details class="card" id="cardio" ${c.type || c.min || openDone.has("cardio") ? "open" : ""}>
       <summary><h3>Cardio</h3><span class="muted">optional</span></summary>
       <p class="muted small">Did any cardio before or after lifting? Leave empty if not.</p>
@@ -328,6 +335,8 @@ function renderSession() {
   });
 
   app.querySelectorAll("[data-swap]").forEach(b => b.onclick = () => openSessionSwap(Number(b.dataset.swap)));
+  app.querySelectorAll("[data-remove]").forEach(b => b.onclick = () => removeSessionExercise(Number(b.dataset.remove)));
+  document.getElementById("add-ex").onclick = openAddExercise;
   app.querySelectorAll("[data-open]").forEach(b => b.onclick = () => { openDone.add(Number(b.dataset.open)); keepScroll(); });
   app.querySelectorAll("[data-fold]").forEach(b => b.onclick = () => { openDone.delete(Number(b.dataset.fold)); keepScroll(); });
   const lt = document.getElementById("light-toggle");
@@ -738,6 +747,62 @@ function openSessionSwap(i) {
   });
 }
 
+// Names for each movement pattern in the Add exercise sheet.
+const PATTERN_LABELS = {
+  hpush: "Chest press", chestfly: "Chest fly", vpush: "Shoulder press", lateral: "Side delts", facepull: "Rear delts",
+  vpull: "Pulldown", hpull: "Row", biceps: "Biceps", triceps: "Triceps", forearm: "Forearms", shrug: "Shrugs",
+  squat: "Squat", hinge: "Hinge", lunge: "Lunge", legcurl: "Leg curl", legext: "Leg extension", calf: "Calves",
+  abduct: "Abduction", adduct: "Adduction", core: "Core",
+};
+
+// Drop an exercise from this session only. The program stays the same.
+function removeSessionExercise(i) {
+  const a = state.active;
+  const ex = a.exercises[i];
+  const done = ex.log.filter(s => s.done).length;
+  if (done && !confirm(`Remove ${ex.name}? Its ${done} ticked ${done === 1 ? "set is" : "sets are"} not saved.`)) return;
+  a.exercises.splice(i, 1);
+  openDone = new Set([...openDone].filter(k => k !== i).map(k => (typeof k === "number" && k > i ? k - 1 : k)));
+  save();
+  const y = window.scrollY;
+  render();
+  window.scrollTo(0, y);
+}
+
+// Add any exercise to this session only, with the usual sets, reps and weight suggestion.
+function openAddExercise() {
+  const a = state.active;
+  const pick = { p: "" };
+  const have = new Set(a.exercises.map(ex => ex.name));
+  openSheet(`
+    <h3>Add exercise</h3>
+    <p class="muted small">Only for this workout. Your program stays the same.</p>
+    ${chips("addPat", Object.keys(PATTERN_LABELS).map(k => [k, PATTERN_LABELS[k]]), "")}
+    <div id="add-list"></div>
+    <button class="btn secondary" data-close>Cancel</button>`, wrap => {
+    const list = wrap.querySelector("#add-list");
+    bindChipGroup(wrap, "addPat", v => {
+      pick.p = v;
+      list.innerHTML = PATTERNS[v].options.map(o => `<button class="option" data-name="${esc(o)}"${have.has(o) ? " disabled" : ""}>${esc(o)}${have.has(o) ? " · in this workout" : ""}</button>`).join("");
+    });
+    list.addEventListener("click", e => {
+      const b = e.target.closest("[data-name]");
+      if (!b || b.disabled) return;
+      const ex = applyName({ key: `add-${Date.now()}`, pattern: pick.p, name: b.dataset.name, ...dose(pick.p, state.profile), added: true });
+      const history = a.date ? state.history.filter(h => h.date < a.date) : state.history;
+      const se = sessionExercise(ex, history, a.date);
+      if (a.light && toNum(se.planKg) > 0) se.log.forEach(s => (s.kg = String(lighter(toNum(se.planKg), se.name))));
+      a.exercises.push(se);
+      save();
+      wrap.remove();
+      render();
+      const cards = app.querySelectorAll(".card");
+      const last = [...cards].filter(c => c.querySelector("[data-remove]")).pop();
+      if (last) last.scrollIntoView({ block: "center" });
+    });
+  });
+}
+
 // Log a hike or other outdoor cardio as its own history entry.
 function openOutdoor() {
   const o = { type: "Hike" };
@@ -897,7 +962,7 @@ function questCard(g, full) {
 function openAddPast(date) {
   if (state.active) return alert("Finish or cancel the workout in progress first.");
   const p = program();
-  const planned = date && buildProgram(state.profile).week[weekdayOf(date)].workoutId;
+  const planned = date && (dayChange(date) || buildProgram(state.profile).week[weekdayOf(date)].workoutId);
   const pick = { w: planned || p.workouts[0].id };
   const yesterday = date || isoOf(Date.now() - 86400000);
   openSheet(`

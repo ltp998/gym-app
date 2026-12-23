@@ -62,10 +62,11 @@ function weekdayOf(iso) {
   return (new Date(iso + "T12:00:00").getDay() + 6) % 7;
 }
 
-// The planned workout id for a date. Today's manual change only counts for today.
+// The planned workout id for a date, after any change made by hand for that date.
 function plannedOn(iso, base, today) {
   if (iso === todayISO()) return today.week[todayIndex()].workoutId;
-  return base.week[weekdayOf(iso)].workoutId;
+  const c = dayChange(iso);
+  return c !== undefined ? c : base.week[weekdayOf(iso)].workoutId;
 }
 
 // Status of every day from `from` to `to`, plus the data the month view needs.
