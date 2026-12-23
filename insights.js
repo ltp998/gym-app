@@ -171,7 +171,8 @@ function weeklyInsights(monday, opts) {
   const plan = {}, planTimes = {};
   let planDays = 0;
   for (let d = start; d <= end; d = addDays(d, 1)) {
-    const id = base.week[(new Date(d + "T12:00:00").getDay() + 6) % 7].workoutId;
+    const c = (opts.dayPlans || {})[d];
+    const id = c !== undefined ? c : base.week[(new Date(d + "T12:00:00").getDay() + 6) % 7].workoutId;
     const w = id && regular.find(x => x.id === id);
     if (!w) continue;
     planDays++;
@@ -292,7 +293,7 @@ function insightRanges() {
 }
 
 function insightsFor(monday) {
-  return weeklyInsights(monday, { profile: state.profile, history: state.history, weights: state.weights, skips: state.skips, today: todayISO(), ranges: insightRanges() });
+  return weeklyInsights(monday, { profile: state.profile, history: state.history, weights: state.weights, skips: state.skips, dayPlans: state.dayPlans || {}, today: todayISO(), ranges: insightRanges() });
 }
 
 // Monday to Wednesday the new week has little data, so show last week by default.

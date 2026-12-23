@@ -30,10 +30,32 @@ function emptyState() {
 
 function load() {
   try {
-    return { ...emptyState(), ...JSON.parse(localStorage.getItem(STORE_KEY)) };
+    return migrate({ ...emptyState(), ...JSON.parse(localStorage.getItem(STORE_KEY)) });
   } catch {
     return emptyState();
   }
+}
+
+// Older versions kept one day change in dayOverride; it now lives in dayPlans by date.
+function migrate(s) {
+  if (s.dayOverride) {
+    s.dayPlans = { ...(s.dayPlans || {}), [s.dayOverride.date]: s.dayOverride.workoutId };
+    delete s.dayOverride;
+  }
+  return s;
+}
+
+// A day's workout changed by hand: a workout id, null when the workout was removed, undefined when unchanged.
+function dayChange(iso) {
+  const dp = state.dayPlans || {};
+  return iso in dp ? dp[iso] : undefined;
+}
+
+function setDayChange(iso, workoutId) {
+  state.dayPlans = { ...(state.dayPlans || {}) };
+  if (workoutId === undefined) delete state.dayPlans[iso];
+  else state.dayPlans[iso] = workoutId;
+  save();
 }
 
 function save() {
@@ -51,11 +73,12 @@ function todayIndex() {
 
 function program() {
   const p = buildProgram(state.profile);
-  // Today's workout can be changed by hand; the change only lasts for that date.
-  const o = state.dayOverride;
-  if (o && o.date === todayISO()) {
-    const d = p.week[todayIndex()];
-    d.workoutId = o.workoutId;
+  // A day's workout can be changed or removed by hand; the change only applies to that date.
+  const monday = mondayOf(todayISO());
+  for (const d of p.week) {
+    const c = dayChange(addDays(monday, d.day));
+    if (c === undefined) continue;
+    d.workoutId = c;
     d.hike = false;
     d.changed = true;
   }
@@ -278,53 +301,99 @@ function dayPlan(p, d, withSwap) {
 
   // On the Today tab each workout gets a start button; the Program tab is for planning and swaps.
   const start = (id, label) => withSwap ? "" : `<button class="btn" data-start="${id}">${label}</button>`;
-  const doneToday = d === t && state.history.some(e => e.date === todayISO() && e.exercises.length);
-  // Planned gym day not done yet: offer to log why it is skipped.
-  const skip = !withSwap && d === t && day.workoutId && !doneToday ? skipFor(todayISO()) : null;
-  const skipLink = !withSwap && d === t && day.workoutId && !doneToday
-    ? `<button class="link" id="skip-today">${skip ? `Skipped: ${reasonOf(skip.reason)[1]} ${esc(reasonOf(skip.reason)[2])}` : "Not going today?"}</button>` : "";
-  const change = !withSwap && d === t ? `<div class="card-foot${skipLink ? " split" : ""}"><button class="link" id="change-day">Change today's workout</button>${skipLink}</div>` : "";
+  const isToday = !withSwap && d === t;
   const changed = day.changed ? " · changed" : "";
-  const head = (text, done) => `<div class="section"><span>${text}${done ? " · done ✓" : skip ? " · skipped" : ""}</span></div>`;
 
   // Earlier this week: show the workout that was done, even if it was changed on the day.
   const doneId = d < t && doneWorkoutId(p, d);
   if (doneId) {
-    return head(when + (doneId !== day.workoutId ? " · changed" : ""), true) + workoutCard(byId[doneId], withSwap, "", "");
+    const e = state.history.filter(x => x.date === addDays(mondayOf(todayISO()), d) && x.workoutId === doneId && x.exercises.length).pop();
+    return dayHead(when + (doneId !== day.workoutId ? " · changed" : ""), true) + (withSwap ? workoutCard(byId[doneId], true, "", "") : doneCard(e));
   }
+  if (isToday) return todayPlan(p, day, when);
 
-  if (day.workoutId) {
-    return head(when + changed, doneToday) +
-      workoutCard(byId[day.workoutId], withSwap, start(day.workoutId, doneToday ? "Start again" : "Start workout"), change);
-  }
+  if (day.workoutId) return dayHead(when + changed) + workoutCard(byId[day.workoutId], withSwap, start(day.workoutId, "Start workout"), "");
+  if (day.hike) return dayHead(when + changed) + flexCard(withSwap) + dayHead("Optional gym") + workoutCard(optionalGym(p), withSwap, start(optionalGym(p).id, "Start gym session"), "");
+  return dayHead(when + changed) + restCard(p, d, "");
+}
 
-  if (day.hike) {
-    // Optional gym session is the full-body workout, or the first one if there is none.
-    const optional = p.workouts.find(w => w.focus === "full") || p.workouts[0];
-    return head(when + changed) + `<div class="card">
-        <h2>Flexible day</h2>
-        <p class="muted small">Pick what fits the chance and how you feel.</p>
-        <div class="options">
-          <div><b>Hike</b><div class="muted small">Bring water and eat some protein afterwards.</div></div>
-          <div><b>Outdoor cardio</b><div class="muted small">30–60 min of easy running, cycling or brisk walking. You should still be able to talk.</div></div>
-          <div><b>Gym</b><div class="muted small">The optional session below. Go lighter if you are tired from the week.</div></div>
-        </div>
-        ${withSwap ? "" : `<button class="btn secondary" id="flex-outdoor">Log hike or outdoor cardio</button>`}
-      </div>` +
-      head("Optional gym", doneToday) + workoutCard(optional, withSwap, start(optional.id, "Start gym session"), change);
-  }
+// A finished workout as it was logged, including exercises added or removed during the session.
+function doneCard(e) {
+  return `<div class="card hero">
+      <h2>${esc(e.name)}</h2>
+      <div class="meta">${e.exercises.length} ${e.exercises.length === 1 ? "exercise" : "exercises"} · ${e.minutes} min</div>
+      <div class="exlist">${e.exercises.map(ex => `
+        <div class="exercise"><div class="name">${esc(ex.name)}</div><div class="right"><span class="dose">${ex.sets.length} ${ex.sets.length === 1 ? "set" : "sets"}</span></div></div>`).join("")}</div>
+    </div>`;
+}
 
+function dayHead(text, done, skipped) {
+  return `<div class="section"><span>${text}${done ? " · done ✓" : skipped ? " · skipped" : ""}</span></div>`;
+}
+
+// Optional gym session on a flexible day: the full-body workout, or the first one if there is none.
+function optionalGym(p) {
+  return p.workouts.find(w => w.focus === "full") || p.workouts[0];
+}
+
+function flexCard(withSwap) {
+  return `<div class="card">
+      <h2>Flexible day</h2>
+      <p class="muted small">Pick what fits the chance and how you feel.</p>
+      <div class="options">
+        <div><b>Hike</b><div class="muted small">Bring water and eat some protein afterwards.</div></div>
+        <div><b>Outdoor cardio</b><div class="muted small">30–60 min of easy running, cycling or brisk walking. You should still be able to talk.</div></div>
+        <div><b>Gym</b><div class="muted small">The optional session below. Go lighter if you are tired from the week.</div></div>
+      </div>
+      ${withSwap ? "" : `<button class="btn secondary" id="flex-outdoor">Log hike or outdoor cardio</button>`}
+    </div>`;
+}
+
+function restCard(p, d, extra) {
+  const byId = Object.fromEntries(p.workouts.map(w => [w.id, w]));
   let next = null;
   for (let i = 1; i <= 7 && !next; i++) {
     const nd = p.week[(d + i) % 7];
     if (nd.workoutId) next = nd;
   }
-  return head(when + changed) + `<div class="card">
+  return `<div class="card">
       <h2>Rest day</h2>
       <p class="muted small">Recovery is when you get stronger. A walk is a good idea.</p>
-      <p class="muted small">Next workout: ${esc(byId[next.workoutId].name)} on ${DAY_NAMES_LONG[next.day]}.</p>
-      ${change}
+      ${next ? `<p class="muted small">Next workout: ${esc(byId[next.workoutId].name)} on ${DAY_NAMES_LONG[next.day]}.</p>` : ""}
+      ${extra}
     </div>`;
+}
+
+// Today on the Today tab: workouts done so far, then what is still planned, with ways to change, add or remove.
+function todayPlan(p, day, when) {
+  const t = todayIndex();
+  const iso = todayISO();
+  const byId = Object.fromEntries(p.workouts.map(w => [w.id, w]));
+  const doneIds = [...new Set(state.history.filter(e => e.date === iso && e.exercises.length && byId[e.workoutId]).map(e => e.workoutId))];
+  const changed = day.changed ? " · changed" : "";
+  const doneEntries = state.history.filter(e => e.date === iso && e.exercises.length && byId[e.workoutId]);
+  let html = doneEntries.map((e, i) => dayHead(i ? "Also today" : when, true) + doneCard(e)).join("");
+  const addBtn = label => `<button class="btn secondary" id="add-workout">${label}</button>`;
+  const back = day.changed ? `<button class="link" id="plan-reset">Back to the plan</button>` : "";
+
+  if (day.workoutId && !doneIds.includes(day.workoutId)) {
+    // Planned workout still to do. A logged skip reason replaces the Remove link.
+    const skip = doneIds.length ? null : skipFor(iso);
+    const second = skip
+      ? `<button class="link" id="skip-today">Skipped: ${reasonOf(skip.reason)[1]} ${esc(reasonOf(skip.reason)[2])}</button>`
+      : `<button class="link" id="remove-workout">Remove</button>`;
+    const foot = `<div class="card-foot split"><button class="link" id="change-day">Change workout</button>${second}</div>`;
+    return html + dayHead(doneIds.length ? "Next today" + changed : when + changed, false, !!skip) +
+      workoutCard(byId[day.workoutId], false, `<button class="btn" data-start="${day.workoutId}">Start workout</button>`, foot);
+  }
+  if (doneIds.length) return html + addBtn("+ Add another workout");
+  if (day.hike) {
+    const opt = optionalGym(p);
+    return dayHead(when) + flexCard(false) + dayHead("Optional gym") +
+      workoutCard(opt, false, `<button class="btn" data-start="${opt.id}">Start gym session</button>`,
+        `<div class="card-foot"><button class="link" id="change-day">Change workout</button></div>`);
+  }
+  return dayHead(when + (day.changed ? " · workout removed" : "")) + restCard(p, t, addBtn("+ Add a workout") + back);
 }
 
 function bindDayTaps() {
@@ -337,38 +406,65 @@ function bindDayTaps() {
   const fo = document.getElementById("flex-outdoor");
   if (fo) fo.onclick = () => openOutdoor();
   const ch = document.getElementById("change-day");
-  if (ch) ch.onclick = openChangeDay;
+  if (ch) ch.onclick = () => openChangeDay("change");
+  const aw = document.getElementById("add-workout");
+  if (aw) aw.onclick = () => openChangeDay(program().week[todayIndex()].workoutId === null && !state.history.some(e => e.date === todayISO() && e.exercises.length) ? "rest" : "add");
+  const rw = document.getElementById("remove-workout");
+  if (rw) rw.onclick = openRemoveWorkout;
+  const pr = document.getElementById("plan-reset");
+  if (pr) pr.onclick = () => { setDayChange(todayISO(), undefined); render(); };
   const sk = document.getElementById("skip-today");
   if (sk) sk.onclick = () => openSkip(todayISO());
 }
 
-function openChangeDay() {
+// Pick a workout for today. mode "change" replaces today's plan, "add" starts another workout after one is done.
+function openChangeDay(mode) {
   const p = program();
-  const current = p.week[todayIndex()].workoutId;
-  const flex = p.week[todayIndex()].hike;
+  const day = p.week[todayIndex()];
+  const current = mode === "add" ? null : day.workoutId;
   const opt = w => `<button class="option" data-w="${w.id}">${esc(w.name)}${w.id === current ? " ✓" : ""}</button>`;
-  const wrap = document.createElement("div");
-  wrap.className = "sheet-backdrop";
-  wrap.innerHTML = `<div class="sheet">
-    <h3>Today's workout</h3>
-    <p class="muted small">Only today changes. The rest of your week stays as planned.</p>
+  const intro = mode === "add" ? "Starts right away. Your plan for the week stays the same."
+    : mode === "rest" ? "Adds a workout to today only. The rest of your week stays as planned."
+    : "Only today changes. The rest of your week stays as planned.";
+  openSheet(`
+    <h3>${mode === "change" ? "Today's workout" : "Add a workout"}</h3>
+    <p class="muted small">${intro}</p>
     ${p.workouts.filter(w => !w.extra).map(opt).join("")}
     <div class="eyebrow">Extra workouts</div>
     ${p.workouts.filter(w => w.extra).map(opt).join("")}
-    <button class="option" data-w="">Rest day${current === null && !flex ? " ✓" : ""}</button>
-    ${state.dayOverride && state.dayOverride.date === todayISO() ? `<button class="option" data-reset>Back to the plan</button>` : ""}
-    <button class="btn secondary" data-close>Cancel</button>
-  </div>`;
-  wrap.addEventListener("click", e => {
-    if (e.target === wrap || e.target.hasAttribute("data-close")) return wrap.remove();
-    const o = e.target.closest(".option");
-    if (!o) return;
-    state.dayOverride = o.hasAttribute("data-reset") ? null : { date: todayISO(), workoutId: o.dataset.w || null };
-    save();
-    wrap.remove();
-    render();
+    ${mode === "change" && day.changed ? `<button class="option" data-reset>Back to the plan</button>` : ""}
+    <button class="btn secondary" data-close>Cancel</button>`, wrap => {
+    wrap.querySelector(".sheet").addEventListener("click", e => {
+      const o = e.target.closest(".option");
+      if (!o) return;
+      wrap.remove();
+      if (mode === "add") return startWorkout(o.dataset.w);
+      setDayChange(todayISO(), o.hasAttribute("data-reset") ? undefined : o.dataset.w);
+      render();
+    });
   });
-  document.body.appendChild(wrap);
+}
+
+// Remove today's workout: either a plan change (rest day, not missed) or a skip with a reason.
+function openRemoveWorkout() {
+  const p = program();
+  const w = p.workouts.find(x => x.id === p.week[todayIndex()].workoutId);
+  openSheet(`
+    <h3>Remove ${esc(w.name)} from today?</h3>
+    <button class="option" id="rm-rest"><b>Make today a rest day</b><div class="muted small">A change of plan. It does not count as a missed day.</div></button>
+    <button class="option" id="rm-skip"><b>I'm skipping it</b><div class="muted small">Log why. It counts as missed and shows in the monthly rundown.</div></button>
+    <button class="btn secondary" data-close>Cancel</button>`, wrap => {
+    wrap.querySelector("#rm-rest").onclick = () => {
+      wrap.remove();
+      setSkip(todayISO(), null);
+      setDayChange(todayISO(), null);
+      render();
+    };
+    wrap.querySelector("#rm-skip").onclick = () => {
+      wrap.remove();
+      openSkip(todayISO());
+    };
+  });
 }
 
 function statsCard() {
@@ -448,7 +544,7 @@ function renderProgram() {
     render();
   });
   app.querySelectorAll("[data-today]").forEach(b => b.onclick = () => {
-    state.dayOverride = { date: todayISO(), workoutId: b.dataset.today };
+    setDayChange(todayISO(), b.dataset.today);
     selectedDay = todayIndex();
     tab = "today";
     save();
@@ -573,7 +669,7 @@ function importData(e) {
       if (!data.profile) throw new Error("no profile");
       const n = (data.history || []).length;
       if (!confirm(`Restore this backup with ${n} ${n === 1 ? "workout" : "workouts"}${data.lastBackup ? ` from ${fmtDate(data.lastBackup)}` : ""}? It replaces what is on this phone now.`)) return;
-      state = { ...emptyState(), ...data };
+      state = migrate({ ...emptyState(), ...data });
       save();
       tab = "today";
       render();

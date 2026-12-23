@@ -349,3 +349,10 @@ h3.sub { margin: 16px 0 4px; font-size: 15px; }
 .insight.warn b { color: var(--warn); }
 .insight p { margin: 2px 0 0; }
 .insight .tip { margin-top: 6px; }
+
+/* ---------- Add / remove for today ---------- */
+
+.ex-foot { display: flex; justify-content: space-between; align-items: center; }
+.ex-foot .link.muted { color: var(--muted); }
+.sheet button.option:disabled { opacity: 0.4; }
+#add-ex { margin-bottom: 12px; }
