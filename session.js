@@ -140,6 +140,7 @@ function showSummary(entry, before, after) {
     <div class="eyebrow">Workout saved</div>
     <h2>${esc(entry.name)} done</h2>
     ${rewardsHtml(before, after, entry.date)}
+    ${compareLast(entry)}
     <div class="stats">
       <div class="stat"><b>${sets}</b><span>sets</span></div>
       <div class="stat"><b>${entry.minutes} min</b><span>time</span></div>
@@ -155,6 +156,20 @@ function showSummary(entry, before, after) {
   });
   document.body.appendChild(wrap);
   bindFeelForm(wrap, entry);
+}
+
+// One line: this workout against the last time the same workout was done.
+function compareLast(entry) {
+  const prev = state.history.filter(e => e !== entry && e.workoutId === entry.workoutId && e.exercises.length && e.date <= entry.date).pop();
+  if (!prev) return "";
+  const reps = e => e.exercises.reduce((n, x) => n + x.sets.reduce((m, s) => m + s.reps, 0), 0);
+  const signed = n => (n > 0 ? "+" : n < 0 ? "−" : "±") + Math.abs(n);
+  const parts = [];
+  const v0 = sessionVolume(prev), v1 = sessionVolume(entry);
+  if (v0 > 0) parts.push(`${signed(Math.round(((v1 - v0) / v0) * 100))} % kg lifted`);
+  parts.push(`${signed(reps(entry) - reps(prev))} reps`);
+  const light = entry.light ? " (light day)" : prev.light ? " (that was a light day)" : "";
+  return `<div class="reward-line">📊 Vs last ${esc(entry.name)} on ${fmtDate(prev.date)}${light}: ${parts.join(" · ")}</div>`;
 }
 
 // ---------- How it felt ----------
@@ -406,7 +421,6 @@ function beep() {
     o.start(audioCtx.currentTime + t);
     o.stop(audioCtx.currentTime + t + 0.15);
   }
-  if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
 }
 
 function updateRestBar() {
@@ -444,6 +458,29 @@ function updateRestBar() {
 }
 
 restTicker = setInterval(updateRestBar, 500);
+
+// ---------- Screen stays on ----------
+
+// While a workout runs, keep the screen on so the rest timer stays visible and its beep plays
+// (iPhone pauses the app when the screen locks). Works in home screen apps from iOS 18.4.
+// iOS drops the lock when the app goes to the background, so it is asked for again on return.
+let wakeLock = null;
+async function syncWakeLock() {
+  const want = !!(state.active && !state.active.date) && document.visibilityState === "visible";
+  if (!("wakeLock" in navigator)) return;
+  if (want && !wakeLock) {
+    try {
+      wakeLock = await navigator.wakeLock.request("screen");
+      wakeLock.addEventListener("release", () => { wakeLock = null; });
+    } catch { wakeLock = null; } // refused (for example low power mode): the app works as before
+  } else if (!want && wakeLock) {
+    const l = wakeLock;
+    wakeLock = null;
+    l.release().catch(() => {});
+  }
+}
+document.addEventListener("visibilitychange", syncWakeLock);
+document.addEventListener("click", syncWakeLock); // a tap also counts as permission if iOS asks for one
 
 // ---------- Progress tab ----------
 
@@ -485,6 +522,8 @@ function renderProgress() {
   const outdoorWeek = weekEntries.filter(e => e.outdoor);
   const kmWeek = Math.round(outdoorWeek.reduce((m, e) => m + (e.outdoor.km || 0), 0) * 10) / 10;
   const elevWeek = outdoorWeek.reduce((m, e) => m + (e.outdoor.elev || 0), 0);
+  const setsWeek = weekEntries.reduce((n, e) => n + e.exercises.reduce((m, x) => m + x.sets.length, 0), 0);
+  const volWeek = weekEntries.reduce((n, e) => n + sessionVolume(e), 0);
 
   // Lifts grouped by the workout they belong to now; exercises no longer in the program go last.
   const logged = [...new Set(h.flatMap(e => e.exercises.map(ex => ex.name)))];
@@ -517,9 +556,11 @@ function renderProgress() {
     <div class="card">
       <div class="stats">
         <div class="stat"><b>${thisWeek} / ${state.profile.trainDays.length}</b><span>workouts</span></div>
-        <div class="stat"><b>${cardioWeek} min</b><span>gym cardio</span></div>
-        <div class="stat"><b>${kmWeek} km</b><span>outdoors</span></div>
-        <div class="stat"><b>${elevWeek} m</b><span>climbed</span></div>
+        <div class="stat"><b>${setsWeek}</b><span>sets</span></div>
+        <div class="stat"><b>${volWeek.toLocaleString("en")} kg</b><span>lifted</span></div>
+        ${cardioWeek ? `<div class="stat"><b>${cardioWeek} min</b><span>gym cardio</span></div>` : ""}
+        ${kmWeek ? `<div class="stat"><b>${kmWeek} km</b><span>outdoors</span></div>` : ""}
+        ${elevWeek ? `<div class="stat"><b>${elevWeek} m</b><span>climbed</span></div>` : ""}
       </div>
     </div>
     ${questCard(g, false)}

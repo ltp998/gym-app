@@ -83,6 +83,7 @@ function render() {
   if (tab === "progress") renderProgress();
   if (tab === "profile") renderProfile();
   updateRestBar();
+  syncWakeLock();
   window.scrollTo(0, 0);
 }
 
