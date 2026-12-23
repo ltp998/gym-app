@@ -184,4 +184,4 @@ function gamify(history, weights, profile, today, skips = []) {
   };
 }
 
-if (typeof module !== "undefined") module.exports = { gamify, levelFromXp, mondayOf, questsForWeek };
+if (typeof module !== "undefined") module.exports = { gamify, levelFromXp, mondayOf, addDays, questsForWeek };

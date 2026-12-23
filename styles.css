@@ -345,3 +345,15 @@ h3.sub { margin: 16px 0 4px; font-size: 15px; }
 .reason-row b { text-align: right; font-weight: 600; }
 .reason-bar { height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
 .reason-bar i { display: block; height: 100%; background: var(--danger); }
+
+/* ---------- Weekly insights ---------- */
+.ins-head { display: flex; align-items: center; justify-content: space-between; margin: -8px -8px 4px; }
+.ins-head h3 { margin: 0; text-align: center; flex: 1; }
+.ins-head button { font: inherit; font-size: 26px; line-height: 1; width: 44px; height: 44px; border: 0; background: none; color: var(--accent); }
+.ins-head button:disabled { color: var(--surface-3); }
+.insight { display: grid; grid-template-columns: 28px 1fr; gap: 8px; padding: 10px 0; border-top: 0.5px solid var(--border); }
+.insight .ins-icon { font-size: 20px; line-height: 24px; text-align: center; }
+.insight b { font-size: 15px; font-weight: 600; }
+.insight.warn b { color: var(--warn); }
+.insight p { margin: 2px 0 0; }
+.insight .tip { margin-top: 6px; }
