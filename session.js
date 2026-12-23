@@ -563,6 +563,7 @@ function renderProgress() {
         ${elevWeek ? `<div class="stat"><b>${elevWeek} m</b><span>climbed</span></div>` : ""}
       </div>
     </div>
+    ${insightCard()}
     ${questCard(g, false)}
     ${feelCard(h)}
     <div class="card">
@@ -618,6 +619,7 @@ function renderProgress() {
 
   app.querySelectorAll("[data-seg]").forEach(b => b.onclick = () => { progressView = b.dataset.seg; render(); });
   if (v === "month") bindMonthView();
+  if (v === "overview") bindInsightCard();
   const sa = document.getElementById("show-all");
   if (sa) sa.onclick = () => {
     showAllActivity = true;

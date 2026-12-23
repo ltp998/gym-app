@@ -402,12 +402,13 @@ function renderToday() {
   const t = todayIndex();
   title.textContent = state.profile.name ? `Hi, ${state.profile.name}` : "Today";
   const back = selectedDay !== t ? `<button id="to-today">Back to today</button>` : "";
-  app.innerHTML = `${recapNudge()}${missedNudge()}${backupNudge()}${questMini(game())}
+  app.innerHTML = `${recapNudge()}${insightNudge()}${missedNudge()}${backupNudge()}${questMini(game())}
     <div class="section"><span>This week</span>${back}</div>
     ${weekStrip(p, selectedDay)}
     ${dayPlan(p, selectedDay, false)}`;
   bindDayTaps();
   bindTodayMonthCards();
+  bindInsightNudge();
   document.getElementById("quest-card").onclick = () => { tab = "progress"; progressView = "overview"; render(); };
   const nb = document.getElementById("nudge-backup");
   if (nb) nb.onclick = exportData;
