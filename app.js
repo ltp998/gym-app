@@ -215,6 +215,16 @@ function renderSetup() {
 
 // ---------- Tabs ----------
 
+// The gym workout actually logged on a day of this week (up to today), or null.
+// A changed workout only stays in the plan for its own day, so past days read it from history.
+function doneWorkoutId(p, d) {
+  if (d > todayIndex()) return null;
+  const iso = addDays(mondayOf(todayISO()), d);
+  const ids = new Set(p.workouts.map(w => w.id));
+  const e = state.history.filter(x => x.date === iso && x.exercises.length && ids.has(x.workoutId)).pop();
+  return e ? e.workoutId : null;
+}
+
 function weekStrip(p, selected) {
   const t = todayIndex();
   const byId = Object.fromEntries(p.workouts.map(w => [w.id, w]));
@@ -222,7 +232,7 @@ function weekStrip(p, selected) {
   const monday = mondayOf(todayISO());
   const did = new Set(state.history.map(e => e.date));
   return `<div class="week">` + p.week.map(d => {
-    const w = d.workoutId && byId[d.workoutId];
+    const w = byId[doneWorkoutId(p, d.day) || d.workoutId];
     const cls = ["day", w ? "train" : d.hike ? "hike" : "", d.day === selected ? "today" : "", did.has(addDays(monday, d.day)) ? "did" : ""].join(" ");
     const label = w ? w.name.replace("Full body", "FB").replace("Upper", "Up").replace("Lower", "Low") : d.hike ? "Flex" : "Rest";
     return `<button class="${cls}" data-day="${d.day}">${d.day === t ? "Today" : d.name}<b>${esc(label)}</b></button>`;
@@ -275,6 +285,12 @@ function dayPlan(p, d, withSwap) {
   const change = !withSwap && d === t ? `<div class="card-foot${skipLink ? " split" : ""}"><button class="link" id="change-day">Change today's workout</button>${skipLink}</div>` : "";
   const changed = day.changed ? " · changed" : "";
   const head = (text, done) => `<div class="section"><span>${text}${done ? " · done ✓" : skip ? " · skipped" : ""}</span></div>`;
+
+  // Earlier this week: show the workout that was done, even if it was changed on the day.
+  const doneId = d < t && doneWorkoutId(p, d);
+  if (doneId) {
+    return head(when + (doneId !== day.workoutId ? " · changed" : ""), true) + workoutCard(byId[doneId], withSwap, "", "");
+  }
 
   if (day.workoutId) {
     return head(when + changed, doneToday) +
