@@ -1,23 +1,19 @@
-/* Look based on Apple's Human Interface Guidelines: light grouped background, white inset cards
-   without borders, large title, 17 px body text, 44 px minimum tap targets.
-   Colour scheme "Daylight": light greys with an indigo accent (picked 2026-12-23). */
+/* Look based on Apple's Human Interface Guidelines: iOS dark system colours, inset grouped cards
+   without borders, large title, 17 px body text, 44 px minimum tap targets. */
 :root {
-  color-scheme: light;
-  --bg: #f2f2f7;            /* systemGroupedBackground */
-  --surface: #fff;
-  --surface-2: #eeeef3;     /* inputs, chips, stat tiles */
-  --surface-3: #d1d1d6;
-  --border: rgba(60, 60, 67, 0.18); /* separator */
-  --text: #111114;
-  --muted: #6b6b73;         /* secondary label, 5.3:1 on white */
-  --accent: #4f46e5;        /* indigo, 6.3:1 on white */
-  --accent-ink: #fff;
-  --accent-soft: rgba(79, 70, 229, 0.12);
-  --warn: #b25e00;          /* dark orange: readable as text on white */
-  --warn-soft: rgba(255, 149, 0, 0.16);
-  --outdoor: #ff9500;       /* filled outdoor days in the calendar */
-  --danger: #d70015;
-  --danger-soft: rgba(215, 0, 21, 0.12);
+  --bg: #000;
+  --surface: #1c1c1e;       /* secondarySystemGroupedBackground */
+  --surface-2: #2c2c2e;
+  --surface-3: #3a3a3c;
+  --border: rgba(84, 84, 88, 0.6); /* separator */
+  --text: #fff;
+  --muted: #98989f;         /* secondary label */
+  --accent: #30d158;        /* systemGreen (dark) */
+  --accent-ink: #002b0f;
+  --accent-soft: rgba(48, 209, 88, 0.16);
+  --warn: #ffd60a;          /* systemYellow (dark) */
+  --warn-soft: rgba(255, 214, 10, 0.14);
+  --danger: #ff453a;        /* systemRed (dark) */
   --radius: 12px;
   --tabbar-h: 56px;
 }
@@ -31,10 +27,6 @@ html, body {
   font: 17px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
-
-/* Phones that added the app with the old dark settings keep a white status bar clock that sits
-   over the page. This band is only as tall as that status bar area, so it is 0 px otherwise. */
-body::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: env(safe-area-inset-top); background: var(--accent); z-index: 30; }
 
 body {
   padding-top: env(safe-area-inset-top);
@@ -81,7 +73,7 @@ input, select {
   -webkit-appearance: none;
 }
 input:focus { outline: none; border-color: var(--accent); }
-input::placeholder { color: #a1a1a8; }
+input::placeholder { color: #6c6c70; }
 .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -184,7 +176,7 @@ details.card > summary .muted { font-size: 15px; }
   height: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
   padding-bottom: env(safe-area-inset-bottom);
   display: flex;
-  background: rgba(249, 249, 251, 0.9);
+  background: rgba(22, 22, 24, 0.88);
   backdrop-filter: saturate(180%) blur(20px);
   -webkit-backdrop-filter: saturate(180%) blur(20px);
   border-top: 0.5px solid var(--border);
@@ -196,9 +188,9 @@ details.card > summary .muted { font-size: 15px; }
 .tab.active { color: var(--accent); }
 
 /* Segmented control (Progress tab). */
-.segmented { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: rgba(118, 118, 128, 0.12); border-radius: 9px; padding: 2px; margin: 4px 0 14px; }
+.segmented { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: var(--surface); border-radius: 9px; padding: 2px; margin: 4px 0 14px; }
 .segmented button { font: inherit; font-size: 14px; font-weight: 500; min-height: 34px; border: 0; border-radius: 7px; background: none; color: var(--text); }
-.segmented button[aria-selected="true"] { background: var(--surface); font-weight: 600; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12); }
+.segmented button[aria-selected="true"] { background: var(--surface-3); font-weight: 600; }
 
 .steps { display: flex; gap: 6px; margin: 4px 0 16px; }
 .steps i { flex: 1; height: 4px; border-radius: 2px; background: var(--surface-2); }
@@ -206,7 +198,7 @@ details.card > summary .muted { font-size: 15px; }
 
 /* ---------- Sheets ---------- */
 
-.sheet-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.35); z-index: 20; display: flex; align-items: flex-end; }
+.sheet-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 20; display: flex; align-items: flex-end; }
 .sheet { width: 100%; background: var(--surface); border-radius: 14px 14px 0 0; padding: 20px 16px calc(16px + env(safe-area-inset-bottom)); max-height: 85vh; overflow: auto; }
 .sheet h2 { margin: 0 0 4px; font-size: 22px; }
 .sheet h3 { margin: 0 0 4px; font-size: 20px; }
@@ -243,15 +235,15 @@ details.card > summary .muted { font-size: 15px; }
   position: fixed; left: 0; right: 0;
   bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
   display: flex; justify-content: space-between; align-items: center; gap: 8px;
-  padding: 8px 16px; background: rgba(255, 255, 255, 0.94);
+  padding: 8px 16px; background: rgba(28, 28, 30, 0.92);
   backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
   border-top: 0.5px solid var(--border);
   font-size: 13px; color: var(--muted); z-index: 9;
 }
-.restbar.resting { background: #e6e4fc; color: var(--accent); font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.restbar.resting { background: #0f2e18; color: var(--accent); font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .rest-actions { display: none; gap: 8px; }
 .restbar.resting .rest-actions { display: flex; }
-.rest-actions button { font: inherit; font-size: 15px; font-weight: 600; min-height: 40px; padding: 8px 14px; border-radius: 10px; border: 0; background: rgba(0,0,0,0.07); color: var(--text); }
+.rest-actions button { font: inherit; font-size: 15px; font-weight: 600; min-height: 40px; padding: 8px 14px; border-radius: 10px; border: 0; background: rgba(255,255,255,0.12); color: var(--text); }
 
 /* ---------- Progress ---------- */
 
@@ -269,7 +261,7 @@ button.lift { width: 100%; background: none; border: 0; border-top: 0.5px solid 
 .spark { width: 90px; height: 28px; flex: none; display: block; margin-top: 8px; }
 .lift .spark { margin-top: 0; }
 
-.nudge { background: linear-gradient(rgba(255, 149, 0, 0.1), rgba(255, 149, 0, 0.1)), var(--surface); }
+.nudge { background: linear-gradient(rgba(255, 214, 10, 0.08), rgba(255, 214, 10, 0.08)), var(--surface); }
 .nudge b { color: var(--warn); }
 .nudge .btn { margin-top: 10px; }
 
@@ -306,7 +298,7 @@ h3.sub { margin: 16px 0 4px; font-size: 15px; }
 .feel-bars { display: flex; align-items: flex-end; gap: 4px; height: 56px; margin: 8px 0 6px; }
 .feel-bars span { flex: 1; max-width: 22px; border-radius: 4px 4px 0 0; }
 .feel-bars span.light { opacity: 0.5; }
-.e1 { --c: #007aff; } .e2 { --c: #34c759; } .e3 { --c: #ff9500; } .e4 { --c: #ff3b30; }
+.e1 { --c: #0a84ff; } .e2 { --c: #30d158; } .e3 { --c: #ffd60a; } .e4 { --c: #ff453a; }
 .feel-bars span { background: var(--c); }
 .feel-legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 13px; }
 .feel-legend span::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 2px; background: var(--c); margin-right: 4px; }
@@ -328,8 +320,8 @@ h3.sub { margin: 16px 0 4px; font-size: 15px; }
 .cal-day { position: relative; aspect-ratio: 1; min-height: 40px; border: 0; border-radius: 10px; background: var(--surface-2); color: var(--muted); font: inherit; font-size: 15px; font-variant-numeric: tabular-nums; padding: 0; }
 .cal-day i { position: absolute; right: 1px; bottom: 0; font-style: normal; font-size: 11px; }
 .cal-day.gym { background: var(--accent); color: var(--accent-ink); font-weight: 700; }
-.cal-day.outdoor { background: var(--outdoor); color: #fff; font-weight: 700; }
-.cal-day.missed { background: var(--danger-soft); color: var(--danger); font-weight: 600; }
+.cal-day.outdoor { background: var(--warn); color: #2b2400; font-weight: 700; }
+.cal-day.missed { background: rgba(255, 69, 58, 0.18); color: var(--danger); font-weight: 600; }
 .cal-day.moved { background: none; box-shadow: inset 0 0 0 1.5px var(--surface-3); }
 .cal-day.planned { background: none; box-shadow: inset 0 0 0 1.5px var(--accent-soft); color: var(--accent); }
 .cal-day.today { box-shadow: inset 0 0 0 2px var(--text); }
@@ -337,8 +329,8 @@ h3.sub { margin: 16px 0 4px; font-size: 15px; }
 .cal-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; margin-top: 10px; }
 .cal-legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
 .cal-legend .gym::before { background: var(--accent); }
-.cal-legend .outdoor::before { background: var(--outdoor); }
-.cal-legend .missed::before { background: var(--danger-soft); box-shadow: inset 0 0 0 1px var(--danger); }
+.cal-legend .outdoor::before { background: var(--warn); }
+.cal-legend .missed::before { background: rgba(255, 69, 58, 0.5); }
 .cal-legend .moved::before { box-shadow: inset 0 0 0 1.5px var(--surface-3); }
 .cal-legend .planned::before { box-shadow: inset 0 0 0 1.5px var(--accent); }
 .reason-row { display: grid; grid-template-columns: 1fr 70px 24px; gap: 10px; align-items: center; padding: 6px 0; font-size: 15px; }
