@@ -39,6 +39,11 @@ const PATTERNS = {
               options: ["Dumbbell wrist curl", "Reverse dumbbell wrist curl", "Reverse-grip EZ-bar curl", "Cable wrist curl"] },
   shrug:    { main: false, pick: { new: "Dumbbell shrug", returning: "Dumbbell shrug", experienced: "Dumbbell shrug" },
               options: ["Dumbbell shrug", "Barbell shrug", "Shrug machine", "Smith machine shrug"] },
+  // Short = quick machine isolation: 2 sets, and does not count toward the exercise limit per session.
+  abduct:   { main: false, short: true, pick: { new: "Hip abduction machine", returning: "Hip abduction machine", experienced: "Hip abduction machine" },
+              options: ["Hip abduction machine", "Cable hip abduction", "Banded lateral walk"] },
+  adduct:   { main: false, short: true, pick: { new: "Hip adduction machine", returning: "Hip adduction machine", experienced: "Hip adduction machine" },
+              options: ["Hip adduction machine", "Cable hip adduction"] },
   core:     { main: false, pick: { new: "Dead bug", returning: "Plank", experienced: "Cable crunch" },
               options: ["Plank", "Dead bug", "Cable crunch", "Pallof press", "Hanging knee raise", "Side plank", "Ab crunch machine", "Ab wheel rollout"] },
 };
@@ -71,7 +76,8 @@ const TEMPLATES = {
   ppl_fb: [
     { name: "Push", focus: "upper", slots: ["hpush", "vpush", { p: "hpush", alt: "Incline dumbbell press" }, "lateral", "triceps", "chestfly", { p: "triceps", alt: "Overhead cable extension" }] },
     { name: "Pull", focus: "upper", slots: ["vpull", "hpull", "facepull", "biceps", { p: "hpull", alt: "One-arm dumbbell row" }, { p: "biceps", alt: "Hammer curl" }, "core"] },
-    { name: "Legs", focus: "lower", slots: ["squat", "hinge", "lunge", "legcurl", "legext", "calf", "core"] },
+    // Hip abduction and adduction go last so the saved swaps of the other slots keep their keys.
+    { name: "Legs", focus: "lower", slots: ["squat", "hinge", "lunge", "legcurl", "legext", "calf", "core", "abduct", "adduct"] },
     { name: "Full body", focus: "full", slots: [{ p: "squat", alt: "Leg press" }, "hpush", { p: "vpull", alt: "Close-grip lat pulldown" }, { p: "legcurl", alt: "Lying leg curl" }, "lateral", "core", "calf"] },
   ],
 };
@@ -136,7 +142,7 @@ function dose(pattern, profile) {
   // Beginners and returners build technique before heavy low-rep work.
   if (profile.goal === "strength" && isMain && profile.level !== "experienced") reps = "6–8";
   if (pattern === "core") reps = "30–45 s";
-  const sets = isMain && profile.level === "experienced" ? 4 : 3;
+  const sets = PATTERNS[pattern].short ? 2 : isMain && profile.level === "experienced" ? 4 : 3;
   return { sets, reps, rest: d.rest, main: isMain };
 }
 
@@ -151,10 +157,10 @@ function buildProgram(profile) {
     name: t.name,
     focus: t.focus,
     extra,
-    exercises: t.slots.slice(0, limit).map((slot, j) => {
-      const pattern = slotPattern(slot);
-      return applyName({ key: `${prefix}${i}-${j}`, pattern, name: exerciseName(slot, profile.level), ...dose(pattern, profile) });
-    }),
+    // The first `limit` regular slots, plus every short slot. The key keeps the slot's place in the template.
+    exercises: t.slots.map((slot, j) => ({ slot, j, pattern: slotPattern(slot) }))
+      .filter((x, _, all) => PATTERNS[x.pattern].short || all.filter(y => !PATTERNS[y.pattern].short).indexOf(x) < limit)
+      .map(({ slot, j, pattern }) => applyName({ key: `${prefix}${i}-${j}`, pattern, name: exerciseName(slot, profile.level), ...dose(pattern, profile) })),
   });
   const workouts = templates.map(make("w", false));
 
